@@ -17,10 +17,12 @@ use crate::plan::bridge::pg::{
 use crate::plan::bridge::pt::PlanRestHost;
 use crate::plan::bridge::rewrite::{p2u, u2p};
 use crate::plan::fuse::api::{sift_agg_fuse_plan_ok, sift_agg_fuse_plan_paths};
+use crate::plan::host::client::read;
 use crate::plan::host::invoke;
-use crate::plan::host::rewrite::node_get;
-use crate::plan::host::rewrite::node_set::node_set;
+use crate::plan::host::rewrite as nodes;
+use crate::plan::host::rewrite::set;
 use crate::plan::host::rewrite::throwing::pg_try;
+use crate::plan::host::snapshot;
 use crate::plan::ir::emit_cost::sift_agg_partition_rows_cost;
 use crate::plan::pb::exports::card::sift_agg_reads_other_score;
 use crate::plan::pb::exports::sift_agg_plan_fact_ok;
@@ -52,14 +54,14 @@ fn var_to_top(n: u64, root: u64, leaf: u64, top: u32, ok: &mut bool) -> Result<u
     if n == 0 {
         return Ok(0);
     }
-    let leaf_relid = (node_get(48, leaf, 0)[0] & 0xFFFF) as u32;
+    let leaf_relid = (read::relopt_relid(leaf) & 0xFFFF) as u32;
     if tag_of(n) == TAG_VAR {
-        let v0 = node_get(11, n, 0);
+        let v0 = nodes::var(n);
         if (v0[0] as u32) == leaf_relid && (v0[2] as u32) == 0 {
             let v = copy_object(n)?;
             let att = top_attno_of_impl(root, leaf, top, v0[1] as i64 as i16)?;
-            node_set(19, v, 1, u64::from(top), i64::from(att) as u64);
-            node_set(19, v, 2, u64::from(top), i64::from(att) as u64);
+            set::var_source(v, u64::from(top), i64::from(att) as u64);
+            set::var_syntax(v, u64::from(top), i64::from(att) as u64);
             *ok &= att != 0;
             return Ok(v);
         }
@@ -97,9 +99,9 @@ fn pt_ext_dispatch(
         let mut out = [0u64; 4];
         match op {
             700 => {
-                let relid = node_get(48, b, 0)[0] & 0xFFFF;
-                let app = node_get(47, a, 100000 + relid)[0];
-                let a0 = node_get(49, app, 0);
+                let relid = read::relopt_relid(b) & 0xFFFF;
+                let app = nodes::append_rel(a, relid);
+                let a0 = nodes::append_relation(app);
                 out[0] = a0[2];
                 out[1] = a0[0];
                 out[2] = pg_try(116, &[a, a0[0], 0, 0, 0])?[0];
@@ -108,7 +110,7 @@ fn pt_ext_dispatch(
                 if c == 1 {
                     let ix = in_u64[1];
                     let ap = crate::plan::host::pg::make_or_copy(25, ix as *mut _)? as u64;
-                    let i0 = node_get(50, ix, 0);
+                    let i0 = nodes::index(ix as *const _);
                     let mut ok = true;
                     let indpred = var_to_top(i0[3], a, b, in_u64[0] as u32, &mut ok)?;
                     let indexprs = if ok && i0[2] != 0 {
@@ -116,20 +118,20 @@ fn pt_ext_dispatch(
                     } else {
                         i0[2]
                     };
-                    node_set(23, ap, 2, indpred, indexprs);
+                    set::index_expressions(ap, indpred, indexprs);
                     out = [u64::from(ok), ap, i0[1] & 0xFFFF, 0];
                 } else if c == 2 {
-                    let ik = node_get(50, a, 1)[0];
+                    let ik = nodes::index_columns(a as *const _)[0];
                     out[0] = (*u2p::<c_int>(ik).add(b as usize)) as u32 as u64;
                 } else if c == 3 {
                     let dst = palloc(in_i32.len() * 4)?;
                     sift_pg_base::guard::write_slice(u2p::<i32>(dst), in_i32.as_ref());
-                    node_set(23, a, 3, dst, 0);
+                    set::index_keys(a, dst);
                 }
             }
             702 => {
                 if c == 0 {
-                    let r0 = node_get(48, a, 0)[0];
+                    let r0 = nodes::relation(a as *const _)[0];
                     out[0] = r0 & 0xFFFF;
                     out[1] = (r0 >> 32) & 0xFFFF;
                 } else {
@@ -142,20 +144,20 @@ fn pt_ext_dispatch(
             }
             703 => {
                 if c == 0 {
-                    let r4 = node_get(48, b, 4);
+                    let r4 = nodes::partitions(b as *const _);
                     out[0] = u64::from(r4[0] != 0);
                     out[1] = r4[1];
                 } else {
-                    let lf = node_get(48, b, 100 + (c - 1) as u64)[0];
+                    let lf = nodes::partition_rel(b, (c - 1) as u64);
                     if lf != 0 {
-                        let lr0 = node_get(48, lf, 0)[0];
+                        let lr0 = nodes::relation(lf as *const _)[0];
                         if ((lr0 >> 48) & 1) == 0 {
                             let lrelid = lr0 & 0xFFFF;
-                            let prel = node_get(48, b, 0)[0] & 0xFFFF;
+                            let prel = read::relopt_relid(b) & 0xFFFF;
                             let rte = pg_try(116, &[lrelid, a, 0, 0, 8])?[0];
-                            let app = node_get(47, a, 100000 + lrelid)[0];
-                            let app_par = node_get(49, app, 0)[0];
-                            let r0 = node_get(2, rte, 0)[0];
+                            let app = nodes::append_rel(a, lrelid);
+                            let app_par = nodes::append_relation(app)[0];
+                            let r0 = nodes::rte(rte)[0];
                             let rk = ((r0 >> 8) & 0xFF) as u8;
                             let inh = ((r0 >> 16) & 1) != 0;
                             let rls = invoke::call!(agg_rte_has_rls, bool_ptr_ptr, a, rte)? != 0;
@@ -186,16 +188,16 @@ fn pt_ext_dispatch(
                     out[0] = n as u64;
                 }
                 1 => {
-                    let sp = node_get(56, a, b + 1)[0];
-                    let sf = node_get(56, sp, 0);
+                    let sp = nodes::source_at(a, b);
+                    let sf = nodes::relation_source(sp);
                     let usable = sf[1] == 0 && index_usable_impl(sf[2])?;
                     out = [sp, sf[1], sf[2], u64::from(usable)];
                 }
-                2 => node_set(24, a, 0, b, 0),
-                _ => node_set(24, a, 1, b, 0),
+                2 => set::partition_attribute(a, b),
+                _ => set::source_index(a, b),
             },
             705 => match c {
-                0 => out[0] = node_get(55, 0, 1)[3],
+                0 => out[0] = snapshot::planner_settings().current_context as u64,
                 1 => out[0] = crate::plan::host::pg::switch(a as *mut _) as u64,
                 2 => {
                     let _ = crate::plan::host::pg::reset_context(a as *mut _)?;
@@ -238,7 +240,7 @@ fn pt_ext_dispatch(
                     out[1] = copy_object(b)?;
                     let _ = crate::plan::host::pg::switch(old as *mut _);
                 } else {
-                    let sf = node_get(56, a, 0);
+                    let sf = nodes::relation_source(a);
                     let p: *mut CAggPlan = if b != 0 { u2p(b) } else { &raw mut *pc.scratch };
                     let rel = invoke::source_open(sf[0], sf[1])?;
                     let mut blank = CAggPlan::zeroed();
@@ -259,7 +261,7 @@ fn pt_ext_dispatch(
                     out[0] = u64::from(bound);
                     out[1] = pc.last_sig.len() as u64;
                     if !ix.is_null() {
-                        let i0 = node_get(50, p2u(ix), 0);
+                        let i0 = nodes::index(ix.cast());
                         out[2] = i0[2];
                         out[3] = i0[3];
                     }
@@ -273,7 +275,7 @@ fn pt_ext_dispatch(
                 let Some(pc) = pc else {
                     return Ok(out);
                 };
-                let sf = node_get(56, a, 0);
+                let sf = nodes::relation_source(a);
                 let p: *mut CAggPlan = if c != 0 { u2p(b) } else { &raw mut *pc.scratch };
                 let comp_ok = run_part_compile(pc, p)?;
                 let ok = comp_ok
@@ -308,15 +310,15 @@ fn pt_ext_dispatch(
                 }
             }
             708 => {
-                let sa = node_get(56, a, 0);
-                let sb = node_get(56, b, 0);
+                let sa = nodes::relation_source(a);
+                let sb = nodes::relation_source(b);
                 let same = if sa[1] != sb[1] {
                     false
                 } else if sa[1] != 0 {
                     true
                 } else {
-                    let ia0 = node_get(50, sa[2], 0);
-                    let ib0 = node_get(50, sb[2], 0);
+                    let ia0 = nodes::index(sa[2] as *const _);
+                    let ib0 = nodes::index(sb[2] as *const _);
                     let nc_a = (ia0[1] & 0xFFFF) as usize;
                     let nk_a = ((ia0[1] >> 16) & 0xFFFF) as usize;
                     let nc_b = (ib0[1] & 0xFFFF) as usize;
@@ -324,8 +326,8 @@ fn pt_ext_dispatch(
                     if nc_a != nc_b || nk_a != nk_b {
                         false
                     } else {
-                        let ia1 = node_get(50, sa[2], 1);
-                        let ib1 = node_get(50, sb[2], 1);
+                        let ia1 = nodes::index_columns(sa[2] as *const _);
+                        let ib1 = nodes::index_columns(sb[2] as *const _);
                         core::slice::from_raw_parts(u2p::<i32>(ia1[0]), nc_a)
                             == core::slice::from_raw_parts(u2p::<i32>(ib1[0]), nc_b)
                             && core::slice::from_raw_parts(u2p::<u32>(ia1[1]), nk_a)
@@ -343,18 +345,18 @@ fn pt_ext_dispatch(
                     if !f.index.is_null() {
                         let ix = p2u(f.index);
                         let cp = crate::plan::host::pg::make_or_copy(25, ix as *mut _)? as u64;
-                        let i0 = node_get(50, ix, 0);
-                        let i1 = node_get(50, ix, 1);
+                        let i0 = nodes::index(ix as *const _);
+                        let i1 = nodes::index_columns(ix as *const _);
                         let ncolumns = (i0[1] & 0xFFFF) as usize;
-                        node_set(23, cp, 2, copy_object(i0[3])?, copy_object(i0[2])?);
+                        set::index_expressions(cp, copy_object(i0[3])?, copy_object(i0[2])?);
                         let ik = palloc(ncolumns * 4)?;
                         ptr::copy_nonoverlapping(u2p::<i32>(i1[0]), u2p::<i32>(ik), ncolumns);
-                        node_set(23, cp, 3, ik, 0);
+                        set::index_keys(cp, ik);
                         f.index = u2p(cp);
                     }
                     if !f.tab_att.is_null() {
-                        let max_a =
-                            ((node_get(48, pc.parent, 0)[0] >> 32) & 0xFFFF) as i16 as usize;
+                        let max_a = ((nodes::relation(pc.parent as *const _)[0] >> 32) & 0xFFFF)
+                            as i16 as usize;
                         let by = max_a.max(1) * 2;
                         let cp = palloc(by)?;
                         ptr::copy_nonoverlapping(f.tab_att.cast::<u8>(), u2p::<u8>(cp), by);
@@ -373,9 +375,9 @@ fn pt_ext_dispatch(
                     let n = in_u64.len();
                     let rels = palloc(n * 4)?;
                     let is_t = palloc(n)?;
-                    let cur_cx = node_get(55, 0, 1)[3];
+                    let cur_cx = snapshot::planner_settings().current_context as u64;
                     for (k, &sp) in in_u64.iter().enumerate() {
-                        let sf = node_get(56, sp, 0);
+                        let sf = nodes::relation_source(sp);
                         *u2p::<u32>(rels).add(k) = sf[0] as u32;
                         *u2p::<bool>(is_t).add(k) = sf[1] != 0;
                         let ops_k =
@@ -388,7 +390,7 @@ fn pt_ext_dispatch(
                             cur_cx
                         )?);
                     }
-                    let sb = node_get(56, b, 0);
+                    let sb = nodes::relation_source(b);
                     f.spec.relid = sb[0] as u32;
                     f.spec.is_table = false;
                     f.spec.nparts = n as c_int;
@@ -403,13 +405,13 @@ fn pt_ext_dispatch(
                 }
             }
             710 => {
-                let r0 = node_get(48, b, 0)[0];
+                let r0 = nodes::relation(b as *const _)[0];
                 let is_simple = ((r0 >> 49) & 1) != 0;
                 let relid = r0 & 0xFFFF;
-                let ps = node_get(48, b, 4)[2];
-                let lat = node_get(48, b, 5)[0];
+                let ps = read::relopt_scheme(b);
+                let lat = nodes::lateral_relations(b)[0];
                 let rte = pg_try(116, &[relid, a, 0, 0, 8])?[0];
-                let rt0 = node_get(2, rte, 0)[0];
+                let rt0 = nodes::rte(rte)[0];
                 let ok = is_simple
                     && ps != 0
                     && ((rt0 >> 16) & 1) != 0
@@ -440,8 +442,8 @@ fn pt_ext_dispatch(
                         p2u(&raw mut nsrc)
                     )?;
                     for i in 0..nsrc {
-                        let sp = node_get(56, srcs, (i + 1) as u64)[0];
-                        let sf = node_get(56, sp, 0);
+                        let sp = nodes::source_at(srcs, i as u64);
+                        let sf = nodes::relation_source(sp);
                         let mut p = CAggPlan::zeroed();
                         p.root = u2p(pc.root);
                         p.rel = u2p(pc.parent);
@@ -465,21 +467,26 @@ fn pt_ext_dispatch(
             }
             712 => match c {
                 0 => {
-                    let par_id = node_get(48, b, 0)[0] & 0xFFFF;
+                    let par_id = read::relopt_relid(b) & 0xFFFF;
                     let mut one_lvl = true;
-                    for app in list_to_vec(node_get(47, a, 5)[2])? {
-                        let a0 = node_get(49, app, 0);
+                    for app in list_to_vec(nodes::planner_limits(a as *const _)[2])? {
+                        let a0 = nodes::append_relation(app);
                         if a0[0] == par_id {
                             let crte = pg_try(116, &[a0[1], a, 0, 0, 8])?[0];
-                            if ((node_get(2, crte, 0)[0] >> 8) & 0xFF) as u8
+                            if ((nodes::rte(crte)[0] >> 8) & 0xFF) as u8
                                 == RELKIND_PARTITIONED_TABLE
                             {
                                 one_lvl = false;
                             }
                         }
                     }
-                    let p0 = node_get(47, a, 0);
-                    out = [u64::from(one_lvl), node_get(48, b, 5)[2], p0[2], p0[3]];
+                    let p0 = nodes::planner(a as *const _);
+                    out = [
+                        u64::from(one_lvl),
+                        nodes::lateral_relations(b)[2],
+                        p0[2],
+                        p0[3],
+                    ];
                 }
                 1 => {
                     let sp = &*u2p::<sift_pg_agg_abi::agg::CSiftAggSpec>(a);
@@ -490,7 +497,7 @@ fn pt_ext_dispatch(
                     out[0] = u64::from(dist && sp.nsets == 0 && sp.topk == 0 && sp.ext.is_null());
                 }
                 2 => {
-                    let p5 = node_get(48, a, 10000 + b);
+                    let p5 = nodes::partition_key(a, b);
                     let ok = list_len(p5[0]) == 1 && tag_of(list_nth(p5[0], 0)?) == TAG_VAR;
                     out = [
                         u64::from(ok),
@@ -501,7 +508,7 @@ fn pt_ext_dispatch(
                 }
                 _ => {
                     out[0] = pg_try(57, &[a, b, 0, 0])?[0];
-                    out[1] = node_get(29, a, 0)[1];
+                    out[1] = nodes::sort_group(a)[1];
                 }
             },
             _ => {}
@@ -585,7 +592,7 @@ pub fn partition_paths_impl(
     first.spec.part_finish =
         run_part_rw(24, None, &[root, input_rel, p2u(&raw const first.spec)])? != 0;
     let having = if extra != 0 {
-        node_get(45, extra, 7)[0]
+        nodes::group_having(extra)[0]
     } else {
         0
     };
@@ -613,7 +620,7 @@ pub fn add_rows_partition_paths_impl(
         bool_ptr,
         p2u(&raw const first.spec)
     )? != 0;
-    let rows = f64::from_bits(node_get(48, input_rel, 3)[0]);
+    let rows = f64::from_bits(nodes::relation_cost(input_rel)[0]);
     let div = if prune_start {
         first.spec.nparts as f64
     } else {

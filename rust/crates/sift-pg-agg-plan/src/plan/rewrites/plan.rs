@@ -21,9 +21,11 @@ use crate::plan::consts::{
     AGG_REFUSE_KEY, AGG_REFUSE_NO_SOURCE, AGG_REFUSE_OTHER, AGG_REFUSE_WHERE,
 };
 use crate::plan::fuse::api::sift_agg_fuse_plan_paths;
+use crate::plan::host::client::read;
 use crate::plan::host::invoke;
-use crate::plan::host::rewrite::node_get;
-use crate::plan::host::rewrite::node_set::node_set;
+use crate::plan::host::rewrite as nodes;
+use crate::plan::host::rewrite::set;
+use crate::plan::host::snapshot;
 use crate::plan::order::jsonb::sift_agg_json_cast_order_ok;
 use crate::plan::pb::exports::{
     sift_agg_arm_used, sift_agg_const_key_groupings, sift_agg_const_keys_as_written,
@@ -57,8 +59,8 @@ use sift_vec::cte_plan::plan::{compile_keys_finish, should_fuse_plan_paths};
 fn compile_keys(p: *mut CAggPlan, group_exprs: u64) -> Result<bool, SiftError> {
     unsafe {
         let ap = &mut *p;
-        let parse = node_get(47, p2u(ap.root), 0)[0];
-        let q1 = node_get(1, parse, 1);
+        let parse = nodes::planner(ap.root.cast())[0];
+        let q1 = nodes::grouping(parse);
         let sets = q1[1] != 0;
         let glen = list_len(group_exprs);
         ap.spec.key = u2p(palloc(
@@ -68,7 +70,7 @@ fn compile_keys(p: *mut CAggPlan, group_exprs: u64) -> Result<bool, SiftError> {
         for (idx, out_e) in list_to_vec(group_exprs)?.into_iter().enumerate() {
             *ap.key_bit.add(idx) = -1;
             let is_nn_const =
-                tag_of(out_e) == TAG_CONST && ((node_get(13, out_e, 0)[2] >> 32) & 1) == 0;
+                tag_of(out_e) == TAG_CONST && ((nodes::constant(out_e)[2] >> 32) & 1) == 0;
             if (is_nn_const && !sets)
                 || affine_key(p, out_e)?
                 || (!sets && invoke::date_shift_key(p2u(p), out_e, group_exprs)? != 0)
@@ -138,7 +140,7 @@ fn compile_keys(p: *mut CAggPlan, group_exprs: u64) -> Result<bool, SiftError> {
     }
 }
 pub fn index_owned_impl(ix: u64) -> Result<bool, SiftError> {
-    let i0 = node_get(50, ix, 0);
+    let i0 = nodes::index(ix as *const _);
     let hyp = ((i0[1] >> 35) & 1) != 0;
     let ix_oid = i0[0] as u32;
     let relam = (i0[0] >> 32) as u32;
@@ -156,7 +158,7 @@ fn reads_outside_scan_tlist(e: u64, p: *const CAggPlan) -> Result<bool, SiftErro
     }
     let t = tag_of(e);
     if t == TAG_PHV {
-        return reads_outside_scan_tlist(node_get(38, e, 0)[0], p);
+        return reads_outside_scan_tlist(nodes::placeholder(e)[0], p);
     }
     if t == TAG_VAR || t == TAG_AGGREF || t == TAG_GROUPING_FUNC {
         return Ok(true);
@@ -170,8 +172,8 @@ fn reads_outside_scan_tlist(e: u64, p: *const CAggPlan) -> Result<bool, SiftErro
 }
 pub fn outputs_as_written_impl(p: *const CAggPlan, having: u64) -> Result<bool, SiftError> {
     let ap = unsafe { &*p };
-    let target = node_get(48, p2u(ap.out), 2)[0];
-    let t_exprs = node_get(51, target, 3)[0];
+    let target = nodes::relation_target(p2u(ap.out))[0];
+    let t_exprs = read::target_exprs(target);
     Ok(
         invoke::call!(sift_agg_const_keys_as_written, bool_ptr, p2u(p))? != 0
             && pg_equal(
@@ -198,9 +200,9 @@ pub fn compile_head_impl(
 ) -> Result<bool, SiftError> {
     unsafe {
         let ap = &mut *p;
-        let parse = node_get(47, p2u(ap.root), 0)[0];
-        let tlen = list_len(node_get(1, parse, 0)[3]);
-        let target = node_get(48, p2u(ap.out), 2)[0];
+        let parse = nodes::planner(ap.root.cast())[0];
+        let tlen = list_len(read::query_target_list(parse));
+        let target = nodes::relation_target(p2u(ap.out))[0];
         let exprs = invoke::call!(
             sift_vn_rewrite_target_opts,
             ptr_ptr_bool,
@@ -208,7 +210,7 @@ pub fn compile_head_impl(
             u64::from(!ap.no_rewrite)
         )?;
         let h_in = if extra != 0 {
-            node_get(45, extra, 7)[0]
+            nodes::group_having(extra)[0]
         } else {
             0
         };
@@ -331,14 +333,14 @@ pub unsafe extern "C" fn sift_rs_pl_rest_plan_path(
         let _f = || {
             let (ru, bu) = (p2u(root), p2u(best));
             let cs = crate::plan::host::pg::make_or_copy(22, core::ptr::null_mut())? as u64;
-            let b0 = node_get(51, bu, 0);
-            let b2 = node_get(51, bu, 2);
+            let b0 = nodes::path(bu as *const _);
+            let b2 = nodes::path_children(bu as *const _);
             let spec_l = list_nth(b2[2], 0)?;
             let spec: *mut CSiftAggSpec =
                 crate::ile::host_spec::spec_unpack_impl(spec_l as *mut _, core::ptr::null_mut())?
                     .cast();
             let sp = &mut *spec;
-            let q_lvl = ((node_get(47, ru, 4)[1] >> 8) & 0xFFFF_FFFF) as i32;
+            let q_lvl = ((nodes::planner_global(ru as *const _)[1] >> 8) & 0xFFFF_FFFF) as i32;
             let arm = if sp.rows {
                 SIFT_AGG_ARM_TOPN
             } else {
@@ -361,20 +363,20 @@ pub unsafe extern "C" fn sift_rs_pl_rest_plan_path(
             if sp.rows {
                 tl = rows_window_aggs_impl(tl)?;
             }
-            node_set(23, cs, 15, b2[3], u64::from(par_safe));
+            set::scan_flags(cs, b2[3], u64::from(par_safe));
             let mut cexprs = 0u64;
             spec_collect_params_impl(spec, &mut cexprs)?;
-            node_set(23, cs, 16, cexprs, 0);
+            set::scan_exprs(cs, cexprs);
             let mut cpriv = spec_l;
-            let p0 = node_get(47, ru, 0);
-            let p4 = node_get(47, ru, 4);
+            let p0 = nodes::planner(ru as *const _);
+            let p4 = nodes::planner_global(ru as *const _);
             let parse = p0[0];
             if should_fuse_plan_paths(
                 sp.may_raise,
                 (sp.fuse_paths_flags & SIFT_FUSE_PATHS_DONE) != 0,
                 p0[1] != 0,
-                node_get(1, parse, 1)[3] != 0,
-                node_get(1, parse, 3)[0] != 0,
+                read::query_set_operations(parse) != 0,
+                read::query_cte_list(parse) != 0,
                 p4[2] != 0,
             ) {
                 let _ = invoke::call!(sift_agg_fuse_plan_paths, void_ptr, p2u(spec))?;
@@ -409,14 +411,16 @@ pub unsafe extern "C" fn sift_rs_pl_rest_plan_path(
                 cpriv = crate::ile::host_spec::spec_pack_impl(spec)? as u64;
             }
             let scan_tlist = list_nth(b2[2], 1)?;
-            node_set(23, cs, 13, scan_tlist, cpriv);
-            let methods = node_get(55, 0, 4);
-            node_set(
-                23,
+            set::scan_output(cs, scan_tlist, cpriv);
+            let methods = snapshot::plan_methods();
+            set::scan_children(
                 cs,
-                14,
                 p2u(custom_plans),
-                if sp.rows { methods[2] } else { methods[1] },
+                if sp.rows {
+                    methods.ordered as u64
+                } else {
+                    methods.scan as u64
+                },
             );
             let mut qual = invoke::call!(
                 sift_vn_rewrite_aggs_opts,
@@ -432,14 +436,14 @@ pub unsafe extern "C" fn sift_rs_pl_rest_plan_path(
                 scan_tlist,
                 p2u(&raw mut qual)
             )?;
-            node_set(23, cs, 12, tl, qual);
+            set::plan_output(cs, tl, qual);
             let mut rel_oids = lappend_oid(p4[3], sp.relid)?;
             if sp.text_indexoid != 0 {
                 rel_oids = lappend_oid(rel_oids, sp.text_indexoid)?;
             }
             let mut r = p2u(sp.route);
             while r != 0 {
-                let ri = node_get(54, r, 5);
+                let ri = nodes::scope_route(r);
                 if ri[2] != 0 {
                     rel_oids = lappend_oid(rel_oids, ri[2] as u32)?;
                 }
@@ -448,7 +452,7 @@ pub unsafe extern "C" fn sift_rs_pl_rest_plan_path(
             for k in 0..sp.nparts as usize {
                 rel_oids = lappend_oid(rel_oids, *sp.part_index.add(k))?;
             }
-            node_set(23, ru, 10, rel_oids, 0);
+            set::relation_oids(ru, rel_oids);
             free_spec_pub(spec)?;
             if !out_plan.is_null() {
                 *out_plan = u2p(cs);
@@ -529,7 +533,7 @@ pub unsafe extern "C" fn sift_agg_add_group_path(
     }
 }
 pub unsafe extern "C" fn sift_agg_group_methods() -> *const c_void {
-    u2p(node_get(55, 0, 4)[0])
+    snapshot::plan_methods().group
 }
 pub unsafe extern "C" fn sift_agg_scan_paths(
     root: *mut sift_abi::HostPlannerInfo,

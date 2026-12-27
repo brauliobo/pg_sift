@@ -11,9 +11,11 @@ use crate::plan::bridge::pg::{
 };
 use crate::plan::bridge::pt::PtRestHost;
 use crate::plan::bridge::rewrite::{p2u, u2p};
-use crate::plan::host::rewrite::node_get;
-use crate::plan::host::rewrite::node_set::node_set;
+use crate::plan::host::client::read;
+use crate::plan::host::rewrite as nodes;
+use crate::plan::host::rewrite::set;
 use crate::plan::host::rewrite::throwing::pg_try;
+use crate::plan::host::snapshot;
 use core::ffi::c_void;
 use core::ptr;
 use sift_abi::{SiftErrBuf, SiftStatus};
@@ -66,32 +68,32 @@ struct OrderBuild {
 }
 fn trivial_target(rel: u64, rti: u32) -> Result<bool, SiftError> {
     let mut attno = 1i16;
-    for n in list_to_vec(node_get(48, rel, 2)[1])? {
+    for n in list_to_vec(nodes::relation_target(rel)[1])? {
         if tag_of(n) != TAG_VAR {
             return Ok(false);
         }
-        let v0 = node_get(11, n, 0);
+        let v0 = nodes::var(n);
         if (v0[0] as u32) != rti || (v0[1] as i64 as i16) != attno {
             return Ok(false);
         }
         attno += 1;
     }
-    let subroot = node_get(48, rel, 4)[3];
-    let sub_tl = node_get(1, node_get(47, subroot, 0)[0], 0)[3];
+    let subroot = read::relopt_subroot(rel);
+    let sub_tl = read::query_target_list(read::planner_parse(subroot));
     Ok(i32::from(attno) == list_len(sub_tl) + 1)
 }
 fn wanted_orders(root: u64, extra: u64) -> Result<u64, SiftError> {
-    let p2 = node_get(47, root, 2);
+    let p2 = nodes::planner_keys(root as *const _);
     let mut wanted = 0u64;
     for pks in [p2[3], p2[2], p2[1], extra] {
         if pks != 0 && !list_member(wanted, pks)? {
             wanted = lappend(wanted, pks)?;
         }
     }
-    let parse = node_get(47, root, 0)[0];
-    let tl = node_get(1, parse, 0)[3];
-    for wc in list_to_vec(node_get(1, parse, 3)[1])? {
-        let w = node_get(40, wc, 0);
+    let parse = read::planner_parse(root);
+    let tl = read::query_target_list(parse);
+    for wc in list_to_vec(read::query_window_clause(parse))? {
+        let w = nodes::window_clause(wc);
         let sc = list_concat_copy(w[1], w[2])?;
         let wpk = pg_try(103, &[root, sc, tl, 5])?[0];
         if wpk != 0 && !list_member(wanted, wpk)? {
@@ -108,15 +110,15 @@ fn make_ordered_copy(
     paid: bool,
 ) -> Result<u64, SiftError> {
     let top = pg_try(126, &[cp, 0, 0, 7])?[0];
-    node_set(23, top, 5, pathkeys, 0);
+    set::path_keys(top, pathkeys, 0);
     if !paid {
-        let parent = node_get(51, cp, 0)[1];
+        let parent = read::path_parent(cp);
         let sort = pg_try(97, &[root, parent, cp, pathkeys, (-1.0f64).to_bits(), 0, 0])?[0];
-        let cp1 = node_get(51, cp, 1);
-        let s1 = node_get(51, sort, 1);
+        let cp1 = nodes::path_cost(cp as *const _);
+        let s1 = nodes::path_cost(sort as *const _);
         let dis = f64::from_bits(pg_try(126, &[0, 0, 0, 3])?[0]);
-        let cpu_op = f64::from_bits(node_get(55, 0, 0)[0]);
-        let force = node_get(55, 0, 1)[1] != 0;
+        let cpu_op = snapshot::planner_settings().operator_cost;
+        let force = snapshot::planner_settings().flags & 2 != 0;
         let (st, tot) = ordered_copy_costs(
             f64::from_bits(cp1[2]),
             f64::from_bits(s1[1]),
@@ -126,12 +128,12 @@ fn make_ordered_copy(
             cpu_op,
             if force { 1e-6 } else { 1.0 },
         );
-        node_set(23, top, 6, st.to_bits(), tot.to_bits());
+        set::path_cost(top, st.to_bits(), tot.to_bits());
     }
-    let priv_l = list_copy(node_get(51, cp, 2)[2])?;
+    let priv_l = list_copy(nodes::path_children(cp as *const _)[2])?;
     let packed = crate::ile::host_spec::spec_pack_impl(s)? as u64;
     crate::plan::host::client::list_replace(priv_l as *mut _, 0, packed as *mut _);
-    node_set(23, top, 8, priv_l, 0);
+    set::custom_private(top, priv_l);
     Ok(top)
 }
 pub fn free_spec_pub(s: *mut CSiftAggSpec) -> Result<(), SiftError> {
@@ -171,15 +173,17 @@ fn order_ext(
 ) -> Result<[u64; 4], SiftError> {
     unsafe {
         let mut out = [0u64; 4];
-        let methods = node_get(55, 0, 4);
+        let methods = snapshot::plan_methods();
         match d {
             1 => {
                 if tag_of(a) != TAG_CUSTOM_PATH {
                     return Ok(out);
                 }
-                let p0 = node_get(51, a, 0);
-                let p2 = node_get(51, a, 2);
-                if (p2[1] != methods[0] && p2[1] != methods[3]) || ((p0[0] >> 16) & 1) != 0 {
+                let p0 = nodes::path(a as *const _);
+                let p2 = nodes::path_children(a as *const _);
+                if (p2[1] != methods.group as u64 && p2[1] != methods.push as u64)
+                    || ((p0[0] >> 16) & 1) != 0
+                {
                     return Ok(out);
                 }
                 let s = unpack_orderable_spec(p2[2])?;
@@ -202,12 +206,12 @@ fn order_ext(
                 b.s = ptr::null_mut();
             }
             3 => {
-                let max_items = node_get(55, 0, 2)[3] as i32;
+                let max_items = snapshot::expression_limits().topk_items as i32;
                 let sp = &mut *b.s;
                 if sp.nord >= max_items {
                     return Ok(out);
                 }
-                let pk = node_get(46, a, 3);
+                let pk = nodes::pathkey(a);
                 let idx = sp.nord as usize;
                 sp.ord[idx] = CSiftAggTopKItem {
                     pos: in_i32[0],
@@ -230,55 +234,55 @@ fn order_ext(
             }
             5 => {
                 if in_u64.first() == Some(&1) {
-                    let em = node_get(46, list_nth(a, c_arg as i32)?, 2);
+                    let em = nodes::member(list_nth(a, c_arg as i32)?);
                     out = [em[0], em[1], em[2], 0];
                 } else {
-                    let pk = node_get(46, a, 3);
+                    let pk = nodes::pathkey(a);
                     out = [pk[0], pk[1], pk[2], 0];
                 }
             }
             6 => out[0] = pg_try(126, &[a, c_arg, 0, 4])?[0],
             7 => {
                 let np = crate::plan::host::pg::make_or_copy(23, a as *mut _)? as u64;
-                let old_sub = node_get(51, a, 2)[0];
-                let wp1 = node_get(51, a, 1);
-                let b1 = node_get(51, c_arg, 1);
-                let os1 = node_get(51, old_sub, 1);
-                node_set(23, np, 9, c_arg, 0);
-                node_set(23, np, 5, 0, 0);
+                let old_sub = nodes::path_children(a as *const _)[0];
+                let wp1 = nodes::path_cost(a as *const _);
+                let b1 = nodes::path_cost(c_arg as *const _);
+                let os1 = nodes::path_cost(old_sub as *const _);
+                set::window_child(np, c_arg);
+                set::path_keys(np, 0, 0);
                 let ns = f64::from_bits(wp1[1]) + f64::from_bits(b1[1]) - f64::from_bits(os1[1]);
                 let nt = f64::from_bits(wp1[2]) + f64::from_bits(b1[2]) - f64::from_bits(os1[2]);
-                node_set(23, np, 6, ns.to_bits(), nt.to_bits());
+                set::path_cost(np, ns.to_bits(), nt.to_bits());
                 let _ = pg_try(126, &[np, c_arg, old_sub, 2])?;
                 out[0] = np;
             }
             8 => {
-                let o0 = node_get(51, c_arg, 0);
+                let o0 = nodes::path(c_arg as *const _);
                 out[0] = pg_try(97, &[a, o0[1], c, o0[2], 0, 0, 2])?[0];
             }
             9 => {
-                let rel = node_get(51, c_arg, 0)[1];
-                let rti = (node_get(48, rel, 0)[0] & 0xFFFF) as u32;
-                let req = node_get(51, c_arg, 1)[3];
+                let rel = read::path_parent(c_arg);
+                let rti = (read::relopt_relid(rel) & 0xFFFF) as u32;
+                let req = nodes::path_cost(c_arg as *const _)[3];
                 out[0] = pg_try(
                     97,
                     &[a, rel, c, u64::from(trivial_target(rel, rti)?), 0, req, 3],
                 )?[0];
             }
             10 => {
-                let subroot = node_get(48, a, 4)[3];
-                let sub_tl = node_get(1, node_get(47, subroot, 0)[0], 0)[3];
-                out = [node_get(48, a, 0)[0] & 0xFFFF, subroot, sub_tl, 0];
+                let subroot = read::relopt_subroot(a);
+                let sub_tl = read::query_target_list(read::planner_parse(subroot));
+                out = [read::relopt_relid(a) & 0xFFFF, subroot, sub_tl, 0];
             }
             11 => {
-                let w2 = node_get(51, c_arg, 2);
-                let wc = node_get(40, w2[1], 0);
-                let ptl = node_get(47, a, 0)[3];
+                let w2 = nodes::path_children(c_arg as *const _);
+                let wc = nodes::window_clause(w2[1]);
+                let ptl = nodes::planner(a as *const _)[3];
                 let pks = pg_try(103, &[a, list_concat_copy(wc[1], wc[2])?, ptl, 5])?[0];
                 let sub = w2[0];
                 let st = tag_of(sub);
                 let inner = if st == TAG_SORT_PATH || st == TAG_INCSORT_PATH {
-                    node_get(51, sub, 2)[0]
+                    nodes::path_children(sub as *const _)[0]
                 } else {
                     sub
                 };
@@ -286,27 +290,28 @@ fn order_ext(
             }
             12 => {
                 if in_u64.first() == Some(&1) {
-                    let p1 = node_get(51, a, 1);
+                    let p1 = nodes::path_cost(a as *const _);
                     out[0] = p1[0];
                     out[1] = p1[2];
                 } else if tag_of(a) == TAG_PROJ_PATH {
-                    out[0] = node_get(51, a, 2)[0];
+                    out[0] = nodes::path_children(a as *const _)[0];
                 } else if tag_of(a) == TAG_SUBQ_PATH {
-                    out[0] = node_get(51, a, 2)[0];
-                    out[1] = node_get(51, a, 0)[1];
+                    out[0] = nodes::path_children(a as *const _)[0];
+                    out[1] = read::path_parent(a);
                 }
             }
             14 => {
                 let extra = if c_arg == 1 {
-                    node_get(47, a, 2)[0]
+                    read::planner_group_keys(a)
                 } else {
-                    let pr = node_get(47, a, 0)[1];
+                    let pr = read::planner_parent(a);
                     if pr != 0
-                        && (node_get(47, pr, 3)[0] != 0 || node_get(47, pr, 2)[3] != 0)
-                        && node_get(1, node_get(47, pr, 0)[0], 2)[2] == 0
+                        && (nodes::planner_params(pr as *const _)[0] != 0
+                            || nodes::planner_keys(pr as *const _)[3] != 0)
+                        && read::query_limit_count(read::planner_parse(pr)) == 0
                     {
-                        let gc = node_get(47, a, 0)[2];
-                        let tl = node_get(1, node_get(47, a, 0)[0], 0)[3];
+                        let gc = read::planner_groups(a);
+                        let tl = read::query_target_list(read::planner_parse(a));
                         pg_try(103, &[a, gc, tl, 5])?[0]
                     } else {
                         0
@@ -315,8 +320,8 @@ fn order_ext(
                 out[0] = wanted_orders(a, extra)?;
             }
             15 => {
-                out[0] = node_get(48, a, 1)[2];
-                out[1] = node_get(55, 0, 1)[1];
+                out[0] = read::relopt_pathlist(a);
+                out[1] = (snapshot::planner_settings().flags >> 1) & 1;
             }
             16 => {
                 let _ = pg_try(103, &[a, c_arg, 0, 0])?;
@@ -327,13 +332,14 @@ fn order_ext(
     }
 }
 pub fn order_paths_impl(root: u64, out_rel: u64) -> Result<(), SiftError> {
-    let pr = node_get(47, root, 0)[1];
+    let pr = read::planner_parent(root);
     let extra = if pr != 0
-        && (node_get(47, pr, 3)[0] != 0 || node_get(47, pr, 2)[3] != 0)
-        && node_get(1, node_get(47, pr, 0)[0], 2)[2] == 0
+        && (nodes::planner_params(pr as *const _)[0] != 0
+            || nodes::planner_keys(pr as *const _)[3] != 0)
+        && read::query_limit_count(read::planner_parse(pr)) == 0
     {
-        let gc = node_get(47, root, 0)[2];
-        let tl = node_get(1, node_get(47, root, 0)[0], 0)[3];
+        let gc = read::planner_groups(root);
+        let tl = read::query_target_list(read::planner_parse(root));
         pg_try(103, &[root, gc, tl, 5])?[0]
     } else {
         0
@@ -342,17 +348,17 @@ pub fn order_paths_impl(root: u64, out_rel: u64) -> Result<(), SiftError> {
     if wanted == 0 {
         return Ok(());
     }
-    let force = node_get(55, 0, 1)[1] != 0;
-    let max_items = node_get(55, 0, 2)[3] as i32;
-    let methods = node_get(55, 0, 4);
+    let force = snapshot::planner_settings().flags & 2 != 0;
+    let max_items = snapshot::expression_limits().topk_items as i32;
+    let methods = snapshot::plan_methods();
     if list_len(wanted) == 1 && list_len(list_nth(wanted, 0)?) == 1 && max_items >= 1 {
         let pks = list_nth(wanted, 0)?;
         let pk = list_nth(pks, 0)?;
-        let pathlist = list_to_vec(node_get(48, out_rel, 1)[2])?;
+        let pathlist = list_to_vec(read::relopt_pathlist(out_rel))?;
         let (mut has_custom, mut cheapest) = (false, 0.0f64);
         for &path in &pathlist {
             if tag_of(path) == TAG_CUSTOM_PATH {
-                let tc = f64::from_bits(node_get(51, path, 1)[2]);
+                let tc = f64::from_bits(read::path_total(path));
                 if !has_custom || tc < cheapest {
                     cheapest = tc;
                 }
@@ -363,18 +369,18 @@ pub fn order_paths_impl(root: u64, out_rel: u64) -> Result<(), SiftError> {
             return Ok(());
         }
         let (mut added, mut handled) = (Vec::new(), true);
-        let pk_info = node_get(46, pk, 3);
+        let pk_info = nodes::pathkey(pk);
         let members = list_to_vec(pk_info[2])?;
         for &path in &pathlist {
             if tag_of(path) != TAG_CUSTOM_PATH {
                 continue;
             }
-            let p0 = node_get(51, path, 0);
-            let p1 = node_get(51, path, 1);
-            let p2 = node_get(51, path, 2);
+            let p0 = nodes::path(path as *const _);
+            let p1 = nodes::path_cost(path as *const _);
+            let p2 = nodes::path_children(path as *const _);
             if (force && f64::from_bits(p1[2]) > cheapest * 1.01)
                 || f64::from_bits(p1[0]) < 2.0
-                || (p2[1] != methods[0] && p2[1] != methods[3])
+                || (p2[1] != methods.group as u64 && p2[1] != methods.push as u64)
                 || ((p0[0] >> 16) & 1) != 0
             {
                 continue;
@@ -387,7 +393,7 @@ pub fn order_paths_impl(root: u64, out_rel: u64) -> Result<(), SiftError> {
             let scan_tl = list_to_vec(list_nth(p2[2], 1)?)?;
             let (mut pos, mut sortop) = (-1i32, 0u32);
             for &em in &members {
-                let e = node_get(46, em, 2);
+                let e = nodes::member(em);
                 if e[2] != 0 || tag_of(e[0]) != TAG_VAR {
                     continue;
                 }
@@ -395,7 +401,7 @@ pub fn order_paths_impl(root: u64, out_rel: u64) -> Result<(), SiftError> {
                     if k as i32 >= sp.nkeys {
                         break;
                     }
-                    let tex = node_get(28, te, 0)[0];
+                    let tex = read::tle_expr(te);
                     if tag_of(tex) == TAG_VAR && pg_equal(tex, e[0])? {
                         pos = k as i32;
                         sortop = pg_try(126, &[pk, e[1], 0, 4])?[0] as u32;
@@ -459,24 +465,27 @@ pub unsafe extern "C" fn sift_rs_pl_rest_order_pathlist(
     unsafe {
         crate::guard::run_ffi(err, || {
             let (ru, relu, rteu) = (p2u(root), p2u(rel), p2u(rte));
-            if node_get(55, 0, 1)[0] == 0
-                || (node_get(2, rteu, 0)[0] & 0xFF) != 2
-                || node_get(48, relu, 4)[3] == 0
-                || node_get(47, ru, 3)[0] == 0
-                || ((node_get(48, relu, 0)[0] >> 16) & 0xFF) as u32 != RELOPT_BASEREL
+            if snapshot::planner_settings().flags & 1 == 0
+                || (nodes::rte(rteu)[0] & 0xFF) != 2
+                || read::relopt_subroot(relu) == 0
+                || nodes::planner_params(ru as *const _)[0] == 0
+                || ((nodes::relation(relu as *const _)[0] >> 16) & 0xFF) as u32 != RELOPT_BASEREL
             {
                 return Ok(());
             }
-            let subroot = node_get(48, relu, 4)[3];
-            let final_rel = pg_try(116, &[subroot, node_get(55, 0, 6)[3], 0, 0, 2])?[0];
-            let ctp = node_get(48, final_rel, 1)[3];
+            let subroot = read::relopt_subroot(relu);
+            let final_rel = pg_try(
+                116,
+                &[subroot, snapshot::planner_constants().final_stage, 0, 0, 2],
+            )?[0];
+            let ctp = read::relopt_cheapest_total_path(final_rel);
             if ctp == 0 {
                 return Ok(());
             }
-            let qpks = node_get(47, ru, 3)[0];
+            let qpks = nodes::planner_params(ru as *const _)[0];
             let out = run_order_entry(27, &[ru, relu, qpks, subroot, ctp])?;
             if out[0] != 0 {
-                let lat = node_get(48, relu, 5)[0];
+                let lat = nodes::lateral_relations(relu)[0];
                 let sp = pg_try(
                     97,
                     &[

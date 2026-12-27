@@ -9,21 +9,13 @@ use crate::cte_plan::QF_LIMIT;
 use crate::cte_plan::QF_OFFSET;
 use crate::cte_plan::QF_ROWMARKS;
 use crate::cte_plan::QF_TARGET_SRFS;
-use crate::cte_plan::pg::EX_QUAL_RAISE;
-use crate::cte_plan::pg::EX_REPLACES;
-use crate::cte_plan::pg::EX_SORTS_RAISE;
-use crate::cte_plan::pg::EX_UNNULLABLE;
-use crate::cte_plan::pg::PG_BMS;
-use crate::cte_plan::pg::PG_CTE;
-use crate::cte_plan::pg::PG_FIELDS;
-use crate::cte_plan::pg::PG_RTE;
 use crate::cte_plan::pg::PgAstExt;
-use crate::cte_plan::pg::PgAstHost;
 use crate::cte_plan::pg::RF_LATERAL;
 use crate::cte_plan::pg::RK_CTE;
 use crate::cte_plan::pg::RK_SUBQUERY;
 use crate::cte_plan::pg::TAG_JOIN;
 use crate::cte_plan::pg::TAG_REF;
+use crate::cte_plan::pg::{CteRead, PgAstHost};
 use crate::cte_plan::read_walk::BEGIN_ABORTED;
 use crate::cte_plan::read_walk::BEGIN_CACHED;
 use crate::cte_plan::read_walk::CteReadSession;
@@ -105,7 +97,7 @@ pub(crate) fn bms_to_vec<H: PgAstHost>(h: &mut H, bms: u64) -> Result<Vec<i32>, 
     }
     let mut x: i32 = -1;
     loop {
-        let nxt = h.pg(PG_BMS, bms, x as u64, 0)?[0] as i32;
+        let nxt = h.ast().bitmap_next(bms, x)?;
         if nxt < 0 {
             break;
         }
@@ -118,7 +110,7 @@ pub(crate) fn bms_to_vec<H: PgAstHost>(h: &mut H, bms: u64) -> Result<Vec<i32>, 
 fn vec_to_bms<H: PgAstHost>(h: &mut H, items: &BTreeSet<i32>) -> Result<u64, H::Error> {
     let mut b = 0u64;
     for &x in items {
-        b = h.pg(PG_BMS, b, x as u64, 2)?[0];
+        b = h.ast().bitmap_add(b, x)?;
     }
     Ok(b)
 }
@@ -196,12 +188,12 @@ impl ReadEngine {
             0
         };
         let grouped_bounds = h.ext(REXT_GROUPED_BOUNDS, q, 0, 0, &[], &[], &mut [])?[0] != 0;
-        let no_where_conds = fi[2] != 0 && rconds == 0 && !h.expr_bool(EX_REPLACES, fi2[2], 0)?;
+        let no_where_conds = fi[2] != 0 && rconds == 0 && !h.ast().replaces(fi2[2])?;
         let has_lo = (qi[0] & (QF_LIMIT | QF_OFFSET)) != 0;
         let is_union_all = qi2[0] != 0
             && !has_lo
             && h.ext(REXT_UNION_ALL, qi2[0], 0, 0, &[], &[], &mut [])?[0] != 0;
-        let tlist_rep = h.expr_bool(EX_REPLACES, qi[3], 0)?;
+        let tlist_rep = h.ast().replaces(qi[3])?;
         let q_flags = self.sess.init_frame(
             qi[0],
             no_where_conds,
@@ -231,11 +223,10 @@ impl ReadEngine {
                 &mut rt_flags,
             )?;
         } else if fi[2] != 0 {
-            let ff = h.pg(PG_FIELDS, fi[2], 0, 1)?;
+            let ff = h.ast().from_fields(fi[2])?;
             if h.list_len(ff[0])? == 1 {
                 let f0 = h.list_nth(ff[0], 0)?;
-                if h.tag(f0)? == TAG_JOIN && h.pg(PG_FIELDS, f0, 0, 2)?[0] as u32 == JOIN_KIND_FULL
-                {
+                if h.tag(f0)? == TAG_JOIN && h.ast().join_fields(f0)?[0] as u32 == JOIN_KIND_FULL {
                     full_join = f0;
                 }
             }
@@ -294,7 +285,7 @@ impl ReadEngine {
             }
             let rti = (idx + 1) as i32;
             let rte = h.list_nth(qi[1], idx as i32)?;
-            let ri = h.pg(PG_RTE, rte, 0, 0)?;
+            let ri = h.ast().rte_fields(rte)?;
             let rkind = ri[0] & 0xF;
             let rtf = rt_flags[rti as usize];
             let is_target = rkind == RK_CTE
@@ -319,13 +310,13 @@ impl ReadEngine {
                 let cols = bms_to_vec(h, cols_bms)?;
                 h.bms_free(cols_bms)?;
                 let f_fl = if fi[2] != 0 {
-                    h.pg(PG_FIELDS, fi[2], 0, 1)?[0]
+                    h.ast().from_fields(fi[2])?[0]
                 } else {
                     0
                 };
                 let from_single_self = h.list_len(f_fl)? == 1 && {
                     let f0 = h.list_nth(f_fl, 0)?;
-                    h.tag(f0)? == TAG_REF && h.pg(PG_FIELDS, f0, 0, 0)?[0] as i32 == rti
+                    h.tag(f0)? == TAG_REF && h.ast().range_ref(f0)? == rti
                 };
                 let whole_reader = (rtf & RT_WHOLE) != 0
                     && fi[2] != 0
@@ -375,7 +366,7 @@ impl ReadEngine {
                     uncond_reach_rtis.insert(rti);
                 }
                 child_uncond_rtis.insert(rti);
-                if h.expr_bool(EX_UNNULLABLE, fi[2], rti as u64)? {
+                if h.ast().unnullable(fi[2], rti as u64)? {
                     read_reach_rtis.insert(rti);
                 }
                 all_read_rtis.insert(rti);
@@ -388,7 +379,7 @@ impl ReadEngine {
                 0
             };
             let mcte_info = if mcte != 0 {
-                h.pg(PG_CTE, mcte, 0, 0)?
+                h.ast().cte_fields(mcte, 0)?
             } else {
                 [0; 4]
             };
@@ -437,7 +428,7 @@ impl ReadEngine {
                 }
                 if crd {
                     all_read_rtis.insert(rti);
-                    if h.expr_bool(EX_UNNULLABLE, fi[2], rti as u64)? {
+                    if h.ast().unnullable(fi[2], rti as u64)? {
                         read_reach_rtis.insert(rti);
                     }
                 }
@@ -488,7 +479,7 @@ impl ReadEngine {
                 break;
             }
             let cte = h.list_nth(qi2[1], ci)?;
-            let cinfo = h.pg(PG_CTE, cte, 0, 0)?;
+            let cinfo = h.ast().cte_fields(cte, 0)?;
             let refcnt = cinfo[2] as i32;
             let is_self =
                 q == self.owner && h.ext(REXT_CTE_IS_TARGET, cte, 0, 0, &[], &[], &mut [])?[0] != 0;
@@ -684,22 +675,22 @@ impl ReadEngine {
             }
             if own_raises {
                 let f_fl = if fi[2] != 0 {
-                    h.pg(PG_FIELDS, fi[2], 0, 1)?[0]
+                    h.ast().from_fields(fi[2])?[0]
                 } else {
                     0
                 };
                 let f_jt_q = if fi[2] != 0 {
-                    h.pg(PG_FIELDS, fi[2], 0, 1)?[1]
+                    h.ast().from_fields(fi[2])?[1]
                 } else {
                     0
                 };
                 let fref = (fi[0] & QF_FROM_ONE_REF) != 0;
                 let (mut br, ef, pm, mut nu) = self.sess.eval_frame_own_raises(
-                    h.expr_bool(EX_SORTS_RAISE, f, 0)?,
+                    h.ast().sorts_raise(f)?,
                     fi[2] != 0,
                     fi2[2] != 0,
                     fi2[3] != 0,
-                    f_jt_q != 0 && h.expr_bool(EX_QUAL_RAISE, f_jt_q, f)?,
+                    f_jt_q != 0 && h.ast().qual_raise(f_jt_q, f)?,
                     fref,
                     pre_scan_raises,
                 );
@@ -740,14 +731,14 @@ impl ReadEngine {
                         .unwrap_or_default();
                     let _ = h.ext(REXT_RW_MUT, 0, 0, 4, &deps, &[], &mut [])?;
                 } else if br == OWN_BRANCH_POSTAGG_MAT {
-                    let drti = h.pg(PG_FIELDS, h.list_nth(f_fl, 0)?, 0, 0)?[0] as i32;
+                    let drti = h.ast().range_ref(h.list_nth(f_fl, 0)?)?;
                     let mcte = if let Some(ri) = h.rt_fetch(f, drti)? {
                         self.cte_target(h, ri[3])?
                     } else {
                         0
                     };
                     let mci = if mcte != 0 {
-                        h.pg(PG_CTE, mcte, 0, 0)?
+                        h.ast().cte_fields(mcte, 0)?
                     } else {
                         [0; 4]
                     };

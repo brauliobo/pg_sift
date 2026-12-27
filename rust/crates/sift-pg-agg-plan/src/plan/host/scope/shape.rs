@@ -292,8 +292,9 @@ pub fn unnest_plan(a: &mut SiftApArgs) -> Result<bool, SiftError> {
             match a.u[1] {
                 11 => a.p[0] = u2p(invoke::call!(sift_agg_exists_split_values, ptr_ptr, p0)?),
                 12 => {
-                    let dm = u2p(p2u(fd_addr(a.p[0], FD_SIFTAGGJOINSHAPE_DIM))
-                        + (a.i[0] as u64) * struct_size(SZ_SIFTAGGJOINDIM));
+                    let dm = fd_addr(a.p[0], FD_SIFTAGGJOINSHAPE_DIM).wrapping_byte_add(
+                        ((a.i[0] as u64) * struct_size(SZ_SIFTAGGJOINDIM)) as usize,
+                    );
                     a.p[0] = u2p(fd_get(dm, FD_SIFTAGGJOINDIM_ON));
                 }
                 15 => a.p[0] = u2p(invoke::source_open(a.u[2], u64::from(a.i[0] != 0))?),

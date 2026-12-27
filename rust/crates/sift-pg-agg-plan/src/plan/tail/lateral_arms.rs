@@ -25,10 +25,12 @@ use crate::plan::bridge::pt::PlanRestHost;
 use crate::plan::bridge::rewrite::{p2u, u2p};
 use crate::plan::consts::F_UNNEST_ANYARRAY;
 use crate::plan::cte::exports::sift_agg_lateral_raising_ok;
+use crate::plan::host::client::read;
 use crate::plan::host::invoke;
-use crate::plan::host::rewrite::node_get;
-use crate::plan::host::rewrite::node_set::node_set;
+use crate::plan::host::rewrite as nodes;
+use crate::plan::host::rewrite::set;
 use crate::plan::host::rewrite::throwing::pg_try;
+use crate::plan::host::snapshot;
 use core::ffi::{c_int, c_void};
 use sift_abi::pg::{FIRST_NORMAL_OID, INT4OID};
 use sift_host::SiftError;
@@ -47,75 +49,95 @@ fn mask_uncond_mut(n: u64, uncond: u64) -> Result<u64, SiftError> {
     }
     expr_replace_kids(n, &nkids)
 }
-#[allow(clippy::too_many_arguments)]
 fn lu_tag_info(a: u64) -> Result<[u64; 4], SiftError> {
     if a == 0 {
         return Ok([0; 4]);
     }
-    const TBL: &[(u64, u32, u64, u64, usize, usize)] = &[
-        (TAG_OPER_EXPR, 14, 0, 3, 0, 3),
-        (TAG_DISTINCT_EXPR, 36, 0, 4, 0, 2),
-        (TAG_FUNC_EXPR, 15, 0, 5, 0, 3),
-        (TAG_BOOL_EXPR, 16, 0, 6, 0, 1),
-        (TAG_COERCE_IO, 32, 1, 7, 1, 0),
-        (TAG_RELABEL, 32, 0, 8, 1, 0),
-        (TAG_NULL_TEST, 18, 0, 9, 0, 1),
-    ];
-    let t = tag_of(a);
-    for &(tag, op, sub, code, i1, i2) in TBL {
-        if t == tag {
-            let v = node_get(op, a, sub);
-            return Ok([code, v[i1], v[i2], 0]);
+    Ok(match tag_of(a) {
+        TAG_OPER_EXPR => [3, read::op_no(a), read::op_args(a), 0],
+        TAG_DISTINCT_EXPR => {
+            let [op, _, args, _] = nodes::comparison(a);
+            [4, op, args, 0]
         }
-    }
-    Ok(match t {
-        TAG_VAR => [12, node_get(11, a, 0)[2] >> 32, 0, 0],
+        TAG_FUNC_EXPR => [5, read::func_id(a), read::func_args(a), 0],
+        TAG_BOOL_EXPR => [6, read::bool_op(a).min(2), read::bool_args(a), 0],
+        tag @ (TAG_COERCE_IO | TAG_RELABEL) => {
+            let coerce = tag == TAG_COERCE_IO;
+            let [arg, ty, _, _] = if coerce {
+                nodes::coerce_io(a)
+            } else {
+                nodes::relabel(a)
+            };
+            [if coerce { 7 } else { 8 }, ty, arg, 0]
+        }
+        TAG_NULL_TEST => [9, u64::from(read::null_test(a) != 0), read::null_arg(a), 0],
+        TAG_VAR => [12, read::var_type(a), 0, 0],
         TAG_CASE_EXPR => [1, u64::from(expr_type_mod_coll(a)?.0), 0, 0],
         TAG_CASE_WHEN => {
-            let w = node_get(34, a, 0);
+            let w = nodes::case_when(a);
             [2, 0, w[0], w[1]]
         }
         TAG_LIST => [10, 0, 0, 0],
-        TAG_BOOL_TEST => [11, 0, node_get(17, a, 0)[1], 0],
+        TAG_BOOL_TEST => [11, 0, read::boolean_arg(a), 0],
         _ => [0; 4],
     })
 }
 fn lu_rebuild_node(c: i32, a: u64, b: u64, in_u64: &[u64]) -> Result<u64, SiftError> {
-    let copy_set = |kind: u64, sub: u64, v1: u64, v2: u64| -> Result<u64, SiftError> {
-        let nd = crate::plan::host::pg::make_or_copy(kind, a as *mut _)? as u64;
-        node_set(22, nd, sub, v1, v2);
-        Ok(nd)
-    };
+    let copy =
+        |kind| crate::plan::host::pg::make_or_copy(kind, a as *mut _).map(|node| node as u64);
     match c {
         2 => {
-            let cx = copy_set(11, 3, in_u64[0], in_u64[1])?;
+            let cx = {
+                let nd = copy(11)?;
+                set::case_results(nd, in_u64[0], in_u64[1]);
+                nd
+            };
             let mut args = 0u64;
-            for (idx, w) in list_to_vec(node_get(33, cx, 0)[1])?.into_iter().enumerate() {
+            for (idx, w) in list_to_vec(nodes::case_expr(cx)[1])?
+                .into_iter()
+                .enumerate()
+            {
                 let nw = crate::plan::host::pg::make_or_copy(12, w as *mut _)? as u64;
-                node_set(22, nw, 4, in_u64[2 + idx * 2], in_u64[3 + idx * 2]);
+                set::when_results(nw, in_u64[2 + idx * 2], in_u64[3 + idx * 2]);
                 args = lappend(args, nw)?;
             }
-            node_set(22, cx, 23, args, 0);
+            set::case_args(cx, args);
             Ok(cx)
         }
-        3 => copy_set(13, 15, b, 0),
-        5 => copy_set(14, 16, b, 0),
-        6 => copy_set(15, 17, in_u64[0], in_u64[1]),
+        3 => {
+            let nd = copy(13)?;
+            set::coalesce_args(nd, b);
+            Ok(nd)
+        }
+        5 => {
+            let nd = copy(14)?;
+            set::boolean_args(nd, b);
+            Ok(nd)
+        }
+        6 => {
+            let nd = copy(15)?;
+            set::row_args(nd, in_u64[0], in_u64[1]);
+            Ok(nd)
+        }
         7 => {
-            let je = copy_set(16, 18, in_u64[0], in_u64[1])?;
-            let jb = node_get(45, a, 2);
+            let je = {
+                let nd = copy(16)?;
+                set::json_input(nd, in_u64[0], in_u64[1]);
+                nd
+            };
+            let jb = nodes::json_defaults(a);
             let oe = if jb[0] != 0 {
                 let n = crate::plan::host::pg::make_or_copy(17, core::ptr::null_mut())? as u64;
-                node_set(22, n, 21, in_u64[3], 0);
+                set::behavior_expr(n, in_u64[3]);
                 n
             } else {
                 0
             };
-            node_set(22, je, 19, in_u64[2], oe);
+            set::json_defaults(je, in_u64[2], oe);
             if jb[2] != 0 {
                 let n = crate::plan::host::pg::make_or_copy(17, core::ptr::null_mut())? as u64;
-                node_set(22, n, 21, in_u64[4], 0);
-                node_set(22, je, 20, n, 0);
+                set::behavior_expr(n, in_u64[4]);
+                set::json_error(je, n);
             }
             Ok(je)
         }
@@ -136,18 +158,18 @@ fn lu_ext_dispatch(
     let mut out = [0u64; 4];
     match op {
         200 => {
-            let l = node_get(55, 0, 3);
-            out[0] = l[2];
-            out[1] = l[3];
+            let limits = snapshot::expression_limits();
+            out[0] = limits.union_arms;
+            out[1] = limits.union_distinct;
         }
         201 => {
-            let s0 = node_get(26, b, 0);
-            let s1 = node_get(26, b, 1);
+            let s0 = nodes::set_operation(b);
+            let s1 = nodes::set_columns(b);
             let want_all = ((s0[0] >> 8) & 1) != 0;
             let mut refs = 0u64;
             let mut ok = collect_union_arms_impl(
                 a,
-                node_get(1, a, 1)[3],
+                read::query_set_operations(a),
                 want_all,
                 true,
                 c,
@@ -156,14 +178,14 @@ fn lu_ext_dispatch(
                 &mut refs,
             )?;
             if ok {
-                let rt = node_get(1, a, 0)[1];
+                let rt = read::query_rtable(a);
                 for rf in list_to_vec(refs)? {
-                    let sub = node_get(2, rt_fetch(node_get(25, rf, 0)[0] as u32, rt)?, 1)[0];
-                    let jt = node_get(24, node_get(1, sub, 0)[2], 0);
+                    let sub = nodes::rte_source(rt_fetch(read::range_index(rf) as u32, rt)?)[0];
+                    let jt = nodes::from(read::query_jointree(sub));
                     if !query_is_simple_arm_impl(sub, false, false)
                         || jt[0] != 0
                         || jt[1] != 0
-                        || pg_try(55, &[node_get(1, sub, 0)[3], 0, 0])?[0] != 0
+                        || pg_try(55, &[read::query_target_list(sub), 0, 0])?[0] != 0
                     {
                         ok = false;
                         break;
@@ -178,14 +200,14 @@ fn lu_ext_dispatch(
             ];
         }
         203 => {
-            let s0 = node_get(26, b, 0);
-            let s1 = node_get(26, b, 1);
+            let s0 = nodes::set_operation(b);
+            let s1 = nodes::set_columns(b);
             let nty = list_len(s0[3]);
             let mut ti = 0i32;
             let mut cols = 0u64;
             let mut failed = false;
-            for te in list_to_vec(node_get(1, a, 0)[3])? {
-                let t = node_get(28, te, 0);
+            for te in list_to_vec(read::query_target_list(a))? {
+                let t = nodes::target_entry(te);
                 if (t[2] >> 32) != 0 {
                     continue;
                 }
@@ -213,15 +235,15 @@ fn lu_ext_dispatch(
         }
         204 => match c {
             0 => {
-                let s1 = node_get(26, a, 1);
+                let s1 = nodes::set_columns(a);
                 out[0] = s1[1];
                 out[1] = s1[2];
             }
             4 => {
-                out[0] = node_get(26, a, 0)[3];
-                out[1] = node_get(26, a, 1)[1];
+                out[0] = nodes::set_operation(a)[3];
+                out[1] = nodes::set_columns(a)[1];
             }
-            1 => out[0] = node_get(29, a, 0)[1],
+            1 => out[0] = nodes::sort_group(a)[1],
             _ => {
                 let l = vec_to_list(in_u64)?;
                 out[0] = if c == 2 {
@@ -233,28 +255,25 @@ fn lu_ext_dispatch(
         },
         205 => {
             let vals = crate::plan::host::pg::make_or_copy(2, core::ptr::null_mut())? as u64;
-            node_set(15, vals, 0, 5, 0);
+            set::rte_kind(vals, 5);
             let mut vlists = 0u64;
             for k in 1..=in_u64[1] as i32 {
                 vlists = lappend(vlists, list_make1(make_int4_const(k)?)?)?;
             }
-            node_set(15, vals, 10, list_make1_oid(INT4OID)?, list_make1_int(-1)?);
-            node_set(15, vals, 11, list_make1_oid(0)?, vlists);
-            node_set(
-                15,
+            set::column_types(vals, list_make1_oid(INT4OID)?, list_make1_int(-1)?);
+            set::column_values(vals, list_make1_oid(0)?, vlists);
+            set::eref(
                 vals,
-                8,
                 make_alias(b"arms", list_make1(make_string_node(b"i")?)?)?,
-                0,
             );
-            node_set(15, vals, 5, 0, 1);
+            set::rte_flags(vals, 0, 1);
             let mut names = Vec::new();
             if c == 1 {
-                let cn = node_get(2, b, 4)[2];
-                names.push(node_get(45, list_nth(cn, 0)?, 6)[0]);
+                let cn = nodes::rte_alias(b)[2];
+                names.push(nodes::string_value(list_nth(cn, 0)?)[0]);
             } else {
-                for te in list_to_vec(node_get(1, a, 0)[3])? {
-                    let t = node_get(28, te, 0);
+                for te in list_to_vec(read::query_target_list(a))? {
+                    let t = nodes::target_entry(te);
                     if (t[2] >> 32) == 0 {
                         names.push(t[3]);
                     }
@@ -269,30 +288,30 @@ fn lu_ext_dispatch(
             }
             let nq = single_rel_query_impl(vals, 0, in_u64[0], tl)?;
             if c == 0 {
-                node_set(1, nq, 13, node_get(1, a, 4)[0], 0);
+                set::source(nq, nodes::statement(a)[0]);
             }
             out[0] = nq;
         }
         206 => {
-            let r0 = node_get(2, a, 0)[0];
-            let funcs = node_get(2, a, 2)[1];
-            let cn = node_get(2, a, 4)[2];
+            let r0 = nodes::rte(a)[0];
+            let funcs = nodes::rte_join(a)[1];
+            let cn = nodes::rte_alias(a)[2];
             let fe = if list_len(funcs) == 1 {
-                node_get(45, list_nth(funcs, 0)?, 3)[0]
+                nodes::range_function(list_nth(funcs, 0)?)[0]
             } else {
                 0
             };
             let ar = if fe != 0
                 && tag_of(fe) == TAG_FUNC_EXPR
-                && node_get(15, fe, 0)[0] as u32 == F_UNNEST_ANYARRAY
+                && read::func_id(fe) as u32 == F_UNNEST_ANYARRAY
             {
-                let a0 = list_nth(node_get(15, fe, 0)[3], 0)?;
+                let a0 = list_nth(read::func_args(fe), 0)?;
                 if tag_of(a0) == TAG_ARRAY_EXPR { a0 } else { 0 }
             } else {
                 0
             };
             if ((r0 >> 23) & 1) == 0 && list_len(cn) == 1 && ar != 0 {
-                let a3 = node_get(35, ar, 0);
+                let a3 = nodes::arguments(ar);
                 if a3[2] == 0
                     && a3[0] != 0
                     && list_len(a3[0]) <= c
@@ -320,21 +339,21 @@ fn lu_ext_dispatch(
             bms_free(r)?;
         }
         208 => {
-            node_set(15, a, 0, 2, 0);
-            node_set(15, a, 1, b, 0);
-            node_set(15, a, 14, 0, node_get(2, a, 0)[3]);
+            set::rte_kind(a, 2);
+            set::subquery(a, b);
+            set::functions(a, 0, nodes::rte(a)[3]);
         }
         212 => {
             if c == 1 {
-                out[0] = node_get(44, list_nth(a, 0)?, 0)[0];
+                out[0] = nodes::restriction(list_nth(a, 0)?)[0];
             } else {
-                let rel = node_get(47, a, 1000 + b)[0];
+                let rel = nodes::simple_rel(a, b);
                 if rel != 0 {
-                    let r0 = node_get(48, rel, 0);
-                    let ji = node_get(48, rel, 1)[1];
+                    let r0 = nodes::relation(rel as *const _);
+                    let ji = read::relopt_joininfo(rel);
                     if r0[3] == 0 && list_len(ji) <= 1 {
                         let rte = pg_try(116, &[b, a, 0, 0, 8])?[0];
-                        let rt4 = node_get(2, rte, 4);
+                        let rt4 = nodes::rte_alias(rte);
                         let no_alias = (rt4[0] >> 32) == 0;
                         let is_arms = no_alias && cstr_eq(rt4[3], p2u(b"arms\0".as_ptr()));
                         out = [1, rte, ji, u64::from(is_arms)];
@@ -343,11 +362,11 @@ fn lu_ext_dispatch(
             }
         }
         213 => {
-            for ec in list_to_vec(node_get(47, a, 1)[0])? {
-                if bms_is_member(b as i32, node_get(46, ec, 1)[0])? {
-                    for em in list_to_vec(node_get(46, ec, 0)[3])? {
-                        let e = node_get(46, em, 2)[0];
-                        if tag_of(e) == TAG_VAR && node_get(11, e, 0)[0] == b {
+            for ec in list_to_vec(read::planner_classes(a))? {
+                if bms_is_member(b as i32, nodes::class_relids(ec)[0])? {
+                    for em in list_to_vec(nodes::equivalence_class(ec)[3])? {
+                        let e = nodes::member(em)[0];
+                        if tag_of(e) == TAG_VAR && read::var_no(e) == b {
                             out[0] = 1;
                         }
                     }
@@ -356,7 +375,7 @@ fn lu_ext_dispatch(
         }
         214 => out = lu_tag_info(a)?,
         215 => {
-            let e = node_get(14, a, 0);
+            let e = nodes::operator(a);
             let opno = e[0] as u32;
             if list_len(e[3]) == 2 && opno < FIRST_NORMAL_OID {
                 let neg = pg_try(70, &[u64::from(opno)])?[3] as u32;
@@ -376,30 +395,30 @@ fn lu_ext_dispatch(
         }
         216 => {
             if c == 2 {
-                out = node_get(45, a, 2);
+                out = nodes::json_defaults(a);
             } else {
                 match tag_of(a) {
                     TAG_SUBPLAN | TAG_SUBLINK | TAG_AGGREF | TAG_WINDOW_FUNC | TAG_PHV => {
                         out[0] = 1
                     }
                     TAG_CASE_EXPR => {
-                        let ce = node_get(33, a, 0);
+                        let ce = nodes::case_expr(a);
                         out = [2, ce[0], ce[1], ce[2]];
                     }
-                    TAG_COALESCE => out = [3, node_get(35, a, 0)[0], 0, 0],
+                    TAG_COALESCE => out = [3, nodes::arguments(a)[0], 0, 0],
                     TAG_MINMAX_EXPR => out[0] = 4,
                     TAG_BOOL_EXPR => {
-                        let be = node_get(16, a, 0);
+                        let be = nodes::boolean(a);
                         if be[0] == 0 || be[0] == 1 {
                             out = [5, be[1], 0, 0];
                         }
                     }
                     TAG_ROW_CMP => {
-                        let rc = node_get(37, a, 0);
+                        let rc = nodes::row_compare(a);
                         out = [6, rc[2], rc[3], 0];
                     }
                     TAG_JSON_EXPR => {
-                        let j = node_get(45, a, 1);
+                        let j = nodes::json_expr(a);
                         out = [7, j[0], j[1], j[2]];
                     }
                     TAG_PARAM => out[0] = 8,
@@ -435,7 +454,7 @@ fn lu_ext_dispatch(
     Ok(out)
 }
 pub unsafe extern "C" fn sift_agg_lateral_union(q: *mut c_void) -> bool {
-    if q.is_null() || (node_get(1, p2u(q), 0)[0] & 1) == 0 {
+    if q.is_null() || (nodes::query(p2u(q))[0] & 1) == 0 {
         return false;
     }
     unsafe {

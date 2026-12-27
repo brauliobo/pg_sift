@@ -12,7 +12,8 @@ use crate::plan::bridge::pg::{
     list_nth_int, list_nth_oid, list_to_vec, pg_equal, tag_of,
 };
 use crate::plan::bridge::rewrite::u2p;
-use crate::plan::host::rewrite::node_get;
+use crate::plan::host::client::read;
+use crate::plan::host::rewrite as nodes;
 use crate::plan::host::rewrite::throwing::pg_try;
 use core::ffi::{CStr, c_char};
 use sift_host::SiftError;
@@ -120,9 +121,9 @@ impl PgAstRead for PlIrHost {
         if u == 0 {
             return PgQueryInfo::default();
         }
-        let q0 = node_get(1, u, 0);
-        let q1 = node_get(1, u, 1);
-        let q3 = node_get(1, u, 3);
+        let q0 = nodes::query(u);
+        let q1 = nodes::grouping(u);
+        let q3 = nodes::dependencies(u);
         let f = q0[0];
         let mut flags = 0u32;
         let bit = |b: u32| ((f >> b) & 1) != 0;
@@ -200,9 +201,9 @@ impl PgAstRead for PlIrHost {
         if u == 0 {
             return PgRteInfo::default();
         }
-        let r0 = node_get(2, u, 0);
-        let r1 = node_get(2, u, 1);
-        let r2 = node_get(2, u, 2);
+        let r0 = nodes::rte(u);
+        let r1 = nodes::rte_source(u);
+        let r2 = nodes::rte_join(u);
         let rk = (r0[0] & 0xFF) as u8;
         let kind = match rk {
             1 => PG_RTE_RELATION,
@@ -259,13 +260,13 @@ impl PgAstRead for PlIrHost {
             PgJoinInfo {
                 kind: PG_NODE_RANGE_TBL_REF,
                 jtype: 0,
-                rti: node_get(25, u, 0)[0] as i32,
+                rti: read::range_index(u) as i32,
                 a: PgPtr::default(),
                 b: PgPtr::default(),
                 quals: PgPtr::default(),
             }
         } else if t == TAG_FROM_EXPR {
-            let f = node_get(24, u, 0);
+            let f = nodes::from(u);
             PgJoinInfo {
                 kind: PG_NODE_FROM_EXPR,
                 jtype: 0,
@@ -275,7 +276,7 @@ impl PgAstRead for PlIrHost {
                 quals: pg_ptr(f[1]),
             }
         } else if t == TAG_JOIN_EXPR {
-            let j = node_get(23, u, 0);
+            let j = nodes::join(u);
             PgJoinInfo {
                 kind: PG_NODE_JOIN_EXPR,
                 jtype: (j[0] & 0xFFFF_FFFF) as u8,
@@ -285,7 +286,7 @@ impl PgAstRead for PlIrHost {
                 quals: pg_ptr(j[3]),
             }
         } else if t == TAG_SETOP {
-            let s = node_get(26, u, 0);
+            let s = nodes::set_operation(u);
             PgJoinInfo {
                 kind: PG_NODE_SETOP,
                 jtype: ((s[0] >> 8) & 1) as u8,
@@ -303,7 +304,7 @@ impl PgAstRead for PlIrHost {
         if u == 0 {
             return PgCteInfo::default();
         }
-        let ct = node_get(30, u, 0);
+        let ct = nodes::cte(u);
         PgCteInfo {
             mat: (ct[2] & 0xFF) as u8,
             recursive: ((ct[2] >> 8) & 1) != 0,
@@ -317,7 +318,7 @@ impl PgAstRead for PlIrHost {
         if u == 0 {
             return PgVarInfo::default();
         }
-        let v0 = node_get(11, u, 0);
+        let v0 = nodes::var(u);
         PgVarInfo {
             varno: v0[0] as u32,
             varattno: v0[1] as i64 as i16,
@@ -331,12 +332,16 @@ impl PgAstRead for PlIrHost {
         if u == 0 {
             0
         } else {
-            node_get(29, u, 0)[0] as u32
+            nodes::sort_group(u)[0] as u32
         }
     }
     fn wc_partition(&self, wc: PgPtr) -> PgPtr {
         let u = ptr_u(wc);
-        pg_ptr(if u == 0 { 0 } else { node_get(40, u, 0)[1] })
+        pg_ptr(if u == 0 {
+            0
+        } else {
+            nodes::window_clause(u)[1]
+        })
     }
     fn equal(&mut self, a: PgPtr, b: PgPtr) -> Result<bool, SiftError> {
         pg_equal(ptr_u(a), ptr_u(b))
@@ -362,7 +367,7 @@ impl PgAstRead for PlIrHost {
         let l = crate::plan::bridge::ast_helpers::collect_sublinks_impl(ptr_u(q), 0)?;
         let mut out = Vec::new();
         for sl in list_to_vec(l)? {
-            let sq = node_get(19, sl, 0)[2];
+            let sq = read::sublink_select(sl);
             if sq != 0 && tag_of(sq) == TAG_QUERY {
                 out.push(pg_ptr(sq));
             }

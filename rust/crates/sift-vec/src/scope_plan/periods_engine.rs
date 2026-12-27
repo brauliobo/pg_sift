@@ -1,7 +1,7 @@
-//! Safe-Rust AST orchestration for `src/agg/scope/periods.c` via [`PgAstHost`] +
+//! Safe-Rust AST orchestration for `src/agg/scope/periods.c` via [`ScopeHost`] +
 //! [`super::periods_math`].
 
-use crate::cte_plan::pg::PgAstHost;
+use crate::scope_plan::ScopeHost;
 
 use crate::scope_plan::BOUND_FLAG_UTC_ONLY;
 use crate::scope_plan::BT_GREATER;
@@ -80,7 +80,7 @@ pub(crate) const PE_TRY_PERIOD_PAIR: u32 = 118;
 pub(crate) const PE_CONST_TEXT_BYTES: u32 = 119;
 pub(crate) const PE_SET_TIME_TYPE: u32 = 120;
 
-pub(crate) fn check_label_type_ok<H: PgAstHost>(
+pub(crate) fn check_label_type_ok<H: ScopeHost>(
     h: &H,
     typid: u32,
     coll: u32,
@@ -93,7 +93,7 @@ pub(crate) fn check_label_type_ok<H: PgAstHost>(
 }
 
 /// Matches `sift_agg_scope_period_values_label`.
-pub fn is_period_values_label<H: PgAstHost>(
+pub fn is_period_values_label<H: ScopeHost>(
     h: &H,
     p: u64,
     period_relid: u32,
@@ -112,7 +112,7 @@ pub fn is_period_values_label<H: PgAstHost>(
 }
 
 /// Matches `sift_agg_scope_period_col`.
-pub fn run_period_col<H: PgAstHost>(h: &H, p: u64, n: u64) -> Result<i32, H::Error> {
+pub fn run_period_col<H: ScopeHost>(h: &H, p: u64, n: u64) -> Result<i32, H::Error> {
     let info = h.ext0(PE_PLAN_INFO, p, 0, 0)?;
     let period_relid = info[0] as u32;
     let nperiods = info[2] as i32;
@@ -138,7 +138,7 @@ pub fn run_period_col<H: PgAstHost>(h: &H, p: u64, n: u64) -> Result<i32, H::Err
 }
 
 /// Matches `sift_agg_scope_periods_begin`.
-pub fn run_periods_begin<H: PgAstHost>(h: &H, p: u64) -> Result<(), H::Error> {
+pub fn run_periods_begin<H: ScopeHost>(h: &H, p: u64) -> Result<(), H::Error> {
     let info = h.ext0(PE_PLAN_INFO, p, 0, 0)?;
     if info[1] != 0 {
         return Ok(());
@@ -156,7 +156,7 @@ pub fn run_periods_begin<H: PgAstHost>(h: &H, p: u64) -> Result<(), H::Error> {
     Ok(())
 }
 
-fn values_all_safe<H: PgAstHost>(h: &H, vlists: u64) -> Result<bool, H::Error> {
+fn values_all_safe<H: ScopeHost>(h: &H, vlists: u64) -> Result<bool, H::Error> {
     let nr = h.slist_len(vlists)?;
     for r in 0..nr {
         let row = h.slist_nth(vlists, r)?;
@@ -171,7 +171,7 @@ fn values_all_safe<H: PgAstHost>(h: &H, vlists: u64) -> Result<bool, H::Error> {
 }
 
 /// Matches `sift_agg_scope_period_rel_rows`.
-pub fn run_period_rel_rows<H: PgAstHost>(h: &H, root: u64, rel: u64) -> Result<u64, H::Error> {
+pub fn run_period_rel_rows<H: ScopeHost>(h: &H, root: u64, rel: u64) -> Result<u64, H::Error> {
     let relid = h.srel(rel, 0)?[0];
     let rte = h.srel(root, 100 + relid as i32)?;
     let _ = rte;
@@ -274,7 +274,7 @@ pub fn run_period_rel_rows<H: PgAstHost>(h: &H, root: u64, rel: u64) -> Result<u
     Ok(rows)
 }
 
-fn tighten_bound_list<H: PgAstHost>(
+fn tighten_bound_list<H: ScopeHost>(
     h: &H,
     exprs: u64,
     strats: u64,
@@ -305,7 +305,7 @@ fn tighten_bound_list<H: PgAstHost>(
     Ok(true)
 }
 
-fn arm_span_from_plan<H: PgAstHost>(
+fn arm_span_from_plan<H: ScopeHost>(
     h: &H,
     p: u64,
     time_type: u32,
@@ -317,7 +317,7 @@ fn arm_span_from_plan<H: PgAstHost>(
     Ok((ok, s))
 }
 
-fn strats_plain<H: PgAstHost>(h: &H, strats: u64) -> Result<bool, H::Error> {
+fn strats_plain<H: ScopeHost>(h: &H, strats: u64) -> Result<bool, H::Error> {
     let n = h.slist_len(strats)?;
     for i in 0..n {
         if (h.slist_nth_int(strats, i)? & BOUND_FLAG_UTC_ONLY) != 0 {
@@ -327,7 +327,7 @@ fn strats_plain<H: PgAstHost>(h: &H, strats: u64) -> Result<bool, H::Error> {
     Ok(true)
 }
 
-fn make_span_bounds<H: PgAstHost>(
+fn make_span_bounds<H: ScopeHost>(
     h: &H,
     time_type: u32,
     s: TimeSpan,
@@ -368,7 +368,7 @@ fn make_span_bounds<H: PgAstHost>(
     Ok((r[0], r[1]))
 }
 
-fn or_periods_vec<H: PgAstHost>(h: &H, period_or: u64) -> Result<Vec<u64>, H::Error> {
+fn or_periods_vec<H: ScopeHost>(h: &H, period_or: u64) -> Result<Vec<u64>, H::Error> {
     let args = h.snode(period_or, SN_BOOLEXPR)?[0];
     let n = h.slist_len(args)?;
     let mut out = Vec::with_capacity(n as usize);
@@ -383,7 +383,7 @@ fn or_periods_vec<H: PgAstHost>(h: &H, period_or: u64) -> Result<Vec<u64>, H::Er
     Ok(out)
 }
 
-fn values_row_labels<H: PgAstHost>(h: &H, pexprs: u64, vrow: u64) -> Result<u64, H::Error> {
+fn values_row_labels<H: ScopeHost>(h: &H, pexprs: u64, vrow: u64) -> Result<u64, H::Error> {
     let n = h.slist_len(pexprs)?;
     let mut lbls = 0u64;
     for i in 0..n {
@@ -398,7 +398,7 @@ fn values_row_labels<H: PgAstHost>(h: &H, pexprs: u64, vrow: u64) -> Result<u64,
     Ok(lbls)
 }
 
-fn assign_period_shifts<H: PgAstHost>(
+fn assign_period_shifts<H: ScopeHost>(
     h: &H,
     p: u64,
     period_rows: &[u64],
@@ -458,7 +458,7 @@ fn assign_period_shifts<H: PgAstHost>(
 }
 
 /// Matches `sift_agg_scope_compile_periods` in `src/agg/scope/periods.c`.
-pub fn run_compile_periods<H: PgAstHost>(h: &H, p: u64) -> Result<bool, H::Error> {
+pub fn run_compile_periods<H: ScopeHost>(h: &H, p: u64) -> Result<bool, H::Error> {
     let info0 = h.ext0(PE_PLAN_INFO, p, 0, 0)?;
     let info1 = h.ext0(PE_PLAN_INFO, p, 0, 1)?;
     let period_relid = info0[0] as u32;
@@ -752,7 +752,7 @@ pub fn run_compile_periods<H: PgAstHost>(h: &H, p: u64) -> Result<bool, H::Error
 }
 
 /// Matches `sift_agg_scope_try_periods`.
-pub fn run_try_periods<H: PgAstHost>(
+pub fn run_try_periods<H: ScopeHost>(
     h: &H,
     root: u64,
     rels: u64,

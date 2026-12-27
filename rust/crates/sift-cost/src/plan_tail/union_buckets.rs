@@ -81,12 +81,12 @@ fn matching_base_rel<H: PlanTailHost>(h: &H, arms: &[u64]) -> Result<bool, H::Er
     {
         return Ok(false);
     }
-    let perm0 = h.query_part(q0, 3)?[2];
+    let perm0 = h.read_dependencies(q0)?[2];
     for &aq in &arms[1..] {
         let aqi = h.query_info(aq)?;
         let rte = h.rt_fetch(1, aqi.rtable)?;
         let ri = h.rte_info(rte)?;
-        let perm = h.query_part(aq, 3)?[2];
+        let perm = h.read_dependencies(aq)?[2];
         if ri.kind() != PT_RK_RELATION
             || ri.relid != ri0.relid
             || ri.flag(PT_RF_INH) != ri0.flag(PT_RF_INH)
@@ -224,7 +224,7 @@ fn rewrite_union_buckets<H: PlanTailHost>(h: &H, q: u64) -> Result<usize, H::Err
     if f[0] != 0 || f[1] != 0 {
         return Ok(0);
     }
-    let setop = h.query_part(q, 1)?[3];
+    let setop = h.read_grouping(q)?[3];
     let mut arms = Vec::new();
     if !collect_union_arms(h, qi.rtable, setop, nrtes, &mut arms)?
         || arms.len() != nrtes
@@ -505,14 +505,14 @@ fn walk_union_buckets<H: PlanTailHost>(
                 return Ok(());
             }
         }
-        for cte in h.list_collect(h.query_part(n, 3)?[0])? {
+        for cte in h.list_collect(h.read_dependencies(n)?[0])? {
             let cq = h.read_cte(cte)?[1];
             walk_union_buckets(h, cq, changed, max_arms)?;
         }
         for rte in h.list_collect(qi.rtable)? {
             let ri = h.rte_info(rte)?;
             if ri.kind() == PT_RK_SUBQUERY && !ri.flag(PT_RF_SEC_BARRIER) {
-                let sq = h.rte_part(rte, 1)?[0];
+                let sq = h.read_rte_source(rte)?[0];
                 walk_union_buckets(h, sq, changed, max_arms)?;
             }
         }

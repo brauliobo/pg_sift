@@ -1,7 +1,7 @@
 #![cfg(feature = "host-pg")]
 use crate::plan::bridge::pg_ast::PgCteHost;
 use crate::plan::cte::engines::{
-    pg_cb_rs, run_series_nonempty_direct, run_target_series_nonempty_direct,
+    run_series_nonempty_direct, run_target_series_nonempty_direct,
     run_target_series_nonempty_ex_rs, run_values_query_quiet_direct,
 };
 use crate::plan::cte::fold::folded_query_cached_rs;
@@ -44,8 +44,8 @@ pub struct LeftHost<'a> {
 }
 impl PgAstHost for LeftHost<'_> {
     type Error = SiftError;
-    fn pg(&self, op: u32, a: u64, b: u64, c: i32) -> Result<[u64; 4], SiftError> {
-        pg_cb_rs(op, a, b, c)
+    fn ast(&self) -> &impl sift_vec::cte_plan::pg::CteRead<Error = SiftError> {
+        &crate::plan::bridge::pg_ast::PgCteHost
     }
     fn ext(
         &self,

@@ -186,8 +186,13 @@ pub trait PlanTailHost {
     type Error;
 
     fn inspect_tag(&self, node: u64, mode: u64) -> Result<(u64, u64), Self::Error>;
-    fn read_query(&self, q: u64, part: i32) -> Result<[u64; 4], Self::Error>;
-    fn read_rte(&self, rte: u64, part: i32) -> Result<[u64; 4], Self::Error>;
+    fn read_query(&self, a: u64) -> Result<[u64; 4], Self::Error>;
+    fn read_grouping(&self, a: u64) -> Result<[u64; 4], Self::Error>;
+    fn read_ordering(&self, a: u64) -> Result<[u64; 4], Self::Error>;
+    fn read_dependencies(&self, a: u64) -> Result<[u64; 4], Self::Error>;
+    fn read_rte(&self, a: u64) -> Result<[u64; 4], Self::Error>;
+    fn read_rte_source(&self, a: u64) -> Result<[u64; 4], Self::Error>;
+    fn read_rte_join(&self, a: u64) -> Result<[u64; 4], Self::Error>;
     fn mutate_expr(
         &self,
         node: u64,
@@ -365,7 +370,8 @@ pub trait PlanTailHost {
     fn read_tle(&self, a: u64) -> Result<[u64; 4], Self::Error>;
     fn read_var(&self, a: u64) -> Result<[u64; 4], Self::Error>;
     fn read_var2(&self, a: u64) -> Result<[u64; 4], Self::Error>;
-    fn read_winclause(&self, a: u64, b: u64) -> Result<[u64; 4], Self::Error>;
+    fn read_window_clause(&self, a: u64) -> Result<[u64; 4], Self::Error>;
+    fn read_window_offsets(&self, a: u64) -> Result<[u64; 4], Self::Error>;
     fn read_winfunc(&self, a: u64) -> Result<[u64; 4], Self::Error>;
     fn set_agg_args(&self, a: u64, b: u64, c: u64) -> Result<(), Self::Error>;
     fn set_agg_filter(&self, a: u64, b: u64, c: u64) -> Result<(), Self::Error>;
@@ -564,7 +570,7 @@ pub(crate) trait PlanTailExt: PlanTailHost {
 
     #[inline]
     fn query_info(&self, q: u64) -> Result<QueryInfo, Self::Error> {
-        let r = self.read_query(q, 0)?;
+        let r = self.read_query(q)?;
         Ok(QueryInfo {
             flags: r[0],
             rtable: r[1],
@@ -574,24 +580,14 @@ pub(crate) trait PlanTailExt: PlanTailHost {
     }
 
     #[inline]
-    fn query_part(&self, q: u64, sub: i32) -> Result<[u64; 4], Self::Error> {
-        self.read_query(q, sub)
-    }
-
-    #[inline]
     fn rte_info(&self, rte: u64) -> Result<RteInfo, Self::Error> {
-        let r = self.read_rte(rte, 0)?;
+        let r = self.read_rte(rte)?;
         Ok(RteInfo {
             raw: r[0],
             relid: r[1],
             ctelevelsup: r[2] as u32,
             perminfoindex: r[3] as u32,
         })
-    }
-
-    #[inline]
-    fn rte_part(&self, rte: u64, sub: i32) -> Result<[u64; 4], Self::Error> {
-        self.read_rte(rte, sub)
     }
 
     #[inline]
@@ -775,7 +771,7 @@ pub(crate) fn collect_union_all_arms<H: PlanTailHost>(
             if ri.kind() != PT_RK_SUBQUERY || (rej_sb && ri.flag(PT_RF_SEC_BARRIER)) {
                 return Ok(false);
             }
-            let sub = h.rte_part(rte, 1)?[0];
+            let sub = h.read_rte_source(rte)?[0];
             if !arm_ok(sub)? {
                 return Ok(false);
             }

@@ -11,9 +11,10 @@ use crate::plan::bridge::pg::{
 };
 use crate::plan::bridge::pt::PlanRestHost;
 use crate::plan::bridge::rewrite::{p2u, u2p};
+use crate::plan::host::client::read;
 use crate::plan::host::invoke;
-use crate::plan::host::rewrite::node_get;
-use crate::plan::host::rewrite::node_set::node_set;
+use crate::plan::host::rewrite as nodes;
+use crate::plan::host::rewrite::set;
 use crate::plan::host::rewrite::throwing::pg_try;
 use crate::plan::qual::exports::sift_agg_json_doc_att;
 use crate::plan::qual::index_quals::{idx_var_rs, present_leaf_rs, ql_ext_dispatch};
@@ -37,13 +38,13 @@ pub fn index_complete_impl(p: *const CAggPlan) -> Result<bool, SiftError> {
     if ap.index.is_null() {
         return Ok(true);
     }
-    let indpred = node_get(50, p2u(ap.index), 0)[3];
+    let indpred = nodes::index(ap.index.cast())[3];
     if indpred == 0 {
         return Ok(true);
     }
     let mut cl = 0u64;
-    for ri in list_to_vec(node_get(48, p2u(ap.rel), 0)[3])? {
-        cl = lappend(cl, node_get(44, ri, 0)[0])?;
+    for ri in list_to_vec(nodes::relation(ap.rel.cast())[3])? {
+        cl = lappend(cl, nodes::restriction(ri)[0])?;
     }
     Ok(pg_try(116, &[indpred, cl, 0, 0, 6])?[0] != 0)
 }
@@ -54,23 +55,23 @@ pub fn conjuncts_impl(clause: u64) -> Result<u64, SiftError> {
     if clause == 0 {
         return Ok(0);
     }
-    if tag_of(clause) != TAG_BOOL_EXPR || node_get(16, clause, 0)[0] != 0 {
+    if tag_of(clause) != TAG_BOOL_EXPR || nodes::boolean(clause)[0] != 0 {
         return list_make1(clause);
     }
     run_ql(39, &[clause])
 }
 fn fast_plain_btree_quals(p: *mut CAggPlan) -> Result<bool, SiftError> {
     let ap = unsafe { &mut *p };
-    let r0 = node_get(48, p2u(ap.rel), 0);
+    let r0 = nodes::relation(ap.rel.cast());
     let relid = (r0[0] & 0xFFFF) as u32;
     let reloptkind = ((r0[0] >> 16) & 0xFF) as u32;
     let indpred = if !ap.index.is_null() {
-        node_get(50, p2u(ap.index), 0)[3]
+        nodes::index(ap.index.cast())[3]
     } else {
         0
     };
-    let has_pc = (node_get(47, p2u(ap.root), 4)[1] & 1) != 0;
-    let hz = !ap.ops.is_null() && node_get(54, p2u(ap.ops), 0)[0] != 0;
+    let has_pc = (nodes::planner_global(ap.root.cast())[1] & 1) != 0;
+    let hz = !ap.ops.is_null() && nodes::store_ops(ap.ops.cast())[0] != 0;
     if !ap.xseed.is_null()
         || !ap.tests.is_null()
         || ap.in_filter
@@ -86,7 +87,7 @@ fn fast_plain_btree_quals(p: *mut CAggPlan) -> Result<bool, SiftError> {
     }
     let (mut iqs, mut kqs, mut fqs) = (0u64, 0u64, 0u64);
     for ri in list_to_vec(r0[3])? {
-        let rf = node_get(44, ri, 0);
+        let rf = nodes::restriction(ri);
         if (rf[1] & 1) != 0
             || !bms_is_empty(rf[2])
             || !bms_equal(rf[3], r0[1])?
@@ -94,7 +95,7 @@ fn fast_plain_btree_quals(p: *mut CAggPlan) -> Result<bool, SiftError> {
         {
             return Ok(false);
         }
-        let eo = node_get(14, rf[0], 0);
+        let eo = nodes::operator(rf[0]);
         let opno = eo[0] as u32;
         if opno >= sift_abi::pg::FIRST_NORMAL_OID || list_len(eo[3]) != 2 {
             return Ok(false);
@@ -106,8 +107,8 @@ fn fast_plain_btree_quals(p: *mut CAggPlan) -> Result<bool, SiftError> {
             (TAG_CONST, TAG_VAR) => (a1, a0, true),
             _ => return Ok(false),
         };
-        let k0 = node_get(13, kc, 0);
-        let v0 = node_get(11, v, 0);
+        let k0 = nodes::constant(kc);
+        let v0 = nodes::var(v);
         let va = v0[1] as i64 as i32;
         let vt = (v0[2] >> 32) as u32;
         if ((k0[2] >> 32) & 1) != 0
@@ -164,15 +165,15 @@ fn fast_plain_btree_quals(p: *mut CAggPlan) -> Result<bool, SiftError> {
         let args = if swapped {
             list_make2(copy_object(v)?, copy_object(kc)?)?
         } else {
-            node_get(14, q, 0)[3]
+            read::op_args(q)
         };
         let iv = idx_var_rs(v, col.attno - 1)?;
         crate::plan::host::client::list_replace(args as *mut _, 0, iv as *mut _);
-        node_set(22, q, 5, args, u64::from(eff_op));
-        node_set(22, q, 6, pg_try(70, &[u64::from(eff_op)])?[0], 0);
+        set::operator_args(q, args, u64::from(eff_op));
+        set::operator_function(q, pg_try(70, &[u64::from(eff_op)])?[0]);
         iqs = lappend(iqs, q)?;
         if !ap.index.is_null() {
-            let nk = ((node_get(50, p2u(ap.index), 0)[1] >> 16) & 0xFFFF) as i32;
+            let nk = ((nodes::index(ap.index.cast())[1] >> 16) & 0xFFFF) as i32;
             if col.attno >= 1 && col.attno <= nk {
                 kqs = lappend(kqs, ri)?;
             }
@@ -206,8 +207,8 @@ pub unsafe extern "C" fn sift_agg_doc_present_var(
             if (!ap.is_table && ap.colrel.is_null()) || ap.ops.is_null() {
                 return Ok(0);
             }
-            let jbits = node_get(54, p2u(ap.ops), 1)[2];
-            let has_j = node_get(54, p2u(ap.ops), 0)[2] != 0;
+            let jbits = nodes::features(ap.ops.cast())[2];
+            let has_j = nodes::store_ops(ap.ops.cast())[2] != 0;
             let exact_v = (jbits & 1) != 0;
             let doc_pres = ((jbits >> 1) & 1) != 0;
             let is_u = !ap.xseed.is_null() && (*ap.xseed).unnest;
@@ -231,7 +232,7 @@ pub unsafe extern "C" fn sift_agg_doc_present_var(
                 return Ok(0);
             }
             sift_pg_base::guard::write_opt(att, a_out);
-            let relid = (node_get(48, p2u(ap.rel), 0)[0] & 0xFFFF) as u32;
+            let relid = (nodes::relation(ap.rel.cast())[0] & 0xFFFF) as u32;
             make_var(
                 relid,
                 (SIFT_AGG_JHELD_VATT + leaf) as i16,
@@ -261,7 +262,7 @@ pub unsafe extern "C" fn sift_agg_guarded_qual(
     if ri.is_null() {
         return ptr::null_mut();
     }
-    let cl = node_get(44, p2u(ri), 0)[0];
+    let cl = nodes::restriction(p2u(ri))[0];
     if tag_of(cl) != TAG_CASE_EXPR {
         return u2p(cl);
     }

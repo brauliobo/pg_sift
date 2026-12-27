@@ -29,8 +29,8 @@ pub fn star_plan_leaf_part(io: &mut S1Io) -> Result<u64, SiftError> {
                 );
                 Ok(p2u(sh))
             } else if i1 == 1 {
-                let dm = u2p(p2u(fd_addr(u2p(a0), FD_SIFTAGGJOINSHAPE_DIM))
-                    + a1 * struct_size(SZ_SIFTAGGJOINDIM));
+                let dm = fd_addr(u2p(a0), FD_SIFTAGGJOINSHAPE_DIM)
+                    .wrapping_byte_add((a1 * struct_size(SZ_SIFTAGGJOINDIM)) as usize);
                 unsafe {
                     ptr::write_bytes(dm.cast::<u8>(), 0, struct_size(SZ_SIFTAGGJOINDIM) as usize)
                 };
@@ -48,8 +48,8 @@ pub fn star_plan_leaf_part(io: &mut S1Io) -> Result<u64, SiftError> {
                 );
                 Ok(0)
             } else if i1 == 2 {
-                let dm = u2p(p2u(fd_addr(u2p(a0), FD_SIFTAGGJOINSHAPE_DIM))
-                    + a1 * struct_size(SZ_SIFTAGGJOINDIM));
+                let dm = fd_addr(u2p(a0), FD_SIFTAGGJOINSHAPE_DIM)
+                    .wrapping_byte_add((a1 * struct_size(SZ_SIFTAGGJOINDIM)) as usize);
                 arr_rw(fd_addr(dm, FD_SIFTAGGJOINDIM_KEY), 8, a2, true, a3);
                 arr_rw(fd_addr(dm, FD_SIFTAGGJOINDIM_PROBE), 8, a2, true, a4);
                 arr_rw(

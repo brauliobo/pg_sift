@@ -6,8 +6,9 @@ use crate::plan::bridge::pg::{
 };
 use crate::plan::bridge::pt::PtRestHost;
 use crate::plan::bridge::rewrite::p2u;
-use crate::plan::host::rewrite::node_get;
-use crate::plan::host::rewrite::node_set::node_set;
+use crate::plan::host::client::read;
+use crate::plan::host::rewrite as nodes;
+use crate::plan::host::rewrite::set;
 use crate::plan::host::rewrite::throwing::pg_try;
 use core::ffi::c_void;
 use sift_cost::plan_tail::run_plan_tail_entry;
@@ -24,12 +25,12 @@ fn make_key_subquery(
     let quals = copy_object(dconds)?;
     if d != 1 {
         let _ = pg_try(47, &[quals, u64::from(d), 1, 0, 1])?;
-        let att = node_get(11, out, 0)[1];
-        node_set(19, out, 1, 1, att);
-        node_set(19, out, 2, 1, att);
+        let att = read::var_attno(out);
+        set::var_source(out, 1, att);
+        set::var_syntax(out, 1, att);
     }
-    let funcs = node_get(2, rte, 2)[1];
-    node_set(15, rte, 14, funcs, u64::from(perminfos != 0));
+    let funcs = nodes::rte_join(rte)[1];
+    set::functions(rte, funcs, u64::from(perminfos != 0));
     let kn = pstrdup_bytes(b"k\0")?;
     single_rel_query_impl(
         rte,
@@ -47,33 +48,33 @@ pub fn key_sublink_impl(
     eq: u64,
     dconds: u64,
 ) -> Result<u64, SiftError> {
-    let pinfo = node_get(2, drte, 0)[3];
+    let pinfo = nodes::rte(drte)[3];
     let perms = if pinfo == 0 {
         0
     } else {
-        let qp = node_get(1, q, 3)[2];
+        let qp = read::query_rteperminfos(q);
         list_make1(copy_object(pg_try(57, &[qp, drte, 0, 8])?[0])?)?
     };
     let k = make_key_subquery(drte, perms, d, dv, dconds)?;
     let sl = crate::plan::host::pg::make_or_copy(19, core::ptr::null_mut())? as u64;
     let op = copy_object(eq)?;
     let p = crate::plan::host::pg::make_or_copy(8, core::ptr::null_mut())? as u64;
-    let v0 = node_get(11, dv, 0);
-    let v1 = node_get(11, dv, 1);
-    node_set(22, p, 28, 1, (v0[2] >> 32) | ((v1[0] & 0xFFFF_FFFF) << 32));
-    node_set(22, p, 29, v0[3] & 0xFFFF_FFFF, 0);
-    let a0 = list_nth(node_get(14, op, 0)[3], 0)?;
+    let v0 = nodes::var(dv);
+    let v1 = nodes::var_source(dv);
+    set::param(p, 1, (v0[2] >> 32) | ((v1[0] & 0xFFFF_FFFF) << 32));
+    set::param_collation(p, v0[3] & 0xFFFF_FFFF);
+    let a0 = list_nth(read::op_args(op), 0)?;
     let s0 = pg_try(41, &[a0, 0, 5])?[0];
-    let new_args = if (node_get(11, s0, 0)[0] as u32) == d {
+    let new_args = if (read::var_no(s0) as u32) == d {
         list_make2(p, copy_object(key)?)?
     } else {
         list_make2(copy_object(key)?, p)?
     };
-    node_set(22, op, 5, new_args, 0);
-    node_set(16, sl, 0, 2, 0);
-    node_set(16, sl, 1, k, op);
-    node_set(16, sl, 3, list_make1(make_string_node(b"=")?)?, 0);
-    node_set(16, sl, 2, (-1i64) as u64, 0);
+    set::operator_args(op, new_args, 0);
+    set::sublink_type(sl, 2);
+    set::sublink_body(sl, k, op);
+    set::operator_name(sl, list_make1(make_string_node(b"=")?)?);
+    set::sublink_location(sl, (-1i64) as u64);
     Ok(sl)
 }
 #[allow(clippy::too_many_arguments)]
@@ -87,20 +88,14 @@ fn make_key_array_saop(
     inputcollid: u32,
     dconds: u64,
 ) -> Result<u64, SiftError> {
-    let vt = (node_get(11, dv, 0)[2] >> 32) as u32;
+    let vt = (nodes::var(dv)[2] >> 32) as u32;
     if pg_try(78, &[u64::from(vt), 0, 0, 0, 0])?[2] == 0 {
         return Ok(0);
     }
     let arr = crate::plan::host::pg::make_or_copy(19, core::ptr::null_mut())? as u64;
-    node_set(16, arr, 0, 4, 0);
-    node_set(
-        16,
-        arr,
-        1,
-        make_key_subquery(drte, perminfos, d, dv, dconds)?,
-        0,
-    );
-    node_set(16, arr, 2, (-1i64) as u64, 0);
+    set::sublink_type(arr, 4);
+    set::sublink_body(arr, make_key_subquery(drte, perminfos, d, dv, dconds)?, 0);
+    set::sublink_location(arr, (-1i64) as u64);
     crate::plan::bridge::pg::make_saop_node(opno, inputcollid, copy_object(key)?, arr)
 }
 pub unsafe extern "C" fn sift_agg_key_push(q: *mut c_void) -> bool {
@@ -113,10 +108,10 @@ pub unsafe extern "C" fn sift_agg_key_push(q: *mut c_void) -> bool {
                         a, b, c as u32, in_u64[0], in_u64[1], in_u64[2], in_u64[3],
                     )?;
                 } else if op == 2 {
-                    let qp = node_get(1, a, 3)[2];
+                    let qp = read::query_rteperminfos(a);
                     let perms = if d == 1 {
                         copy_object(qp)?
-                    } else if node_get(2, b, 0)[3] == 0 {
+                    } else if nodes::rte(b)[3] == 0 {
                         0
                     } else {
                         list_make1(copy_object(pg_try(57, &[qp, b, 0, 8])?[0])?)?

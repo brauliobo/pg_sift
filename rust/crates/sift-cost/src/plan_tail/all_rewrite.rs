@@ -291,10 +291,10 @@ fn walk_all_expr<H: PlanTailHost>(h: &H, n: u64, w: &mut AllWalk) -> Result<u64,
             if is_plain_sel {
                 let new_tl = walk_all_expr(h, qi.target_list, w)?;
                 h.set_q_tlist(n, new_tl)?;
-                let qp1 = h.query_part(n, 1)?;
+                let qp1 = h.read_grouping(n)?;
                 let new_hav = walk_all_expr(h, qp1[2], w)?;
                 h.set_q_having(n, new_hav)?;
-                let ctes = h.query_part(n, 3)?[0];
+                let ctes = h.read_dependencies(n)?[0];
                 for cte in h.list_collect(ctes)? {
                     let cq = h.read_cte(cte)?[1];
                     let ncq = walk_all_expr(h, cq, w)?;
@@ -303,16 +303,16 @@ fn walk_all_expr<H: PlanTailHost>(h: &H, n: u64, w: &mut AllWalk) -> Result<u64,
                 for rte in h.list_collect(qi.rtable)? {
                     let ri = h.rte_info(rte)?;
                     if ri.kind() == PT_RK_SUBQUERY && !ri.flag(PT_RF_SEC_BARRIER) {
-                        let sq = h.rte_part(rte, 1)?[0];
+                        let sq = h.read_rte_source(rte)?[0];
                         let nsq = walk_all_expr(h, sq, w)?;
                         h.set_rte_subq(rte, nsq)?;
                     } else if ri.kind() == PT_RK_GROUP {
-                        let ge = h.rte_part(rte, 2)?[2];
+                        let ge = h.read_rte_join(rte)?[2];
                         let nge = walk_all_expr(h, ge, w)?;
                         h.set_rte_groupexprs(rte, nge)?;
                     }
                 }
-                let setop = h.query_part(n, 1)?[3];
+                let setop = h.read_grouping(n)?[3];
                 if setop != 0 {
                     let nso = walk_all_expr(h, setop, w)?;
                     h.set_q_setop(n, nso)?;
@@ -386,7 +386,7 @@ fn semi_subselect<H: PlanTailHost>(h: &H, q: u64) -> Result<bool, H::Error> {
 
 fn key_clause<H: PlanTailHost>(h: &H, q: u64, v: &VarInfo) -> Result<u64, H::Error> {
     let tl = h.query_info(q)?.target_list;
-    let gc = h.query_part(q, 1)?[0];
+    let gc = h.read_grouping(q)?[0];
     for sgc in h.list_collect(gc)? {
         let raw = h.expr_sgc_expr(sgc, tl)?;
         let ug = h.expr_ungroup(q, raw)?;
@@ -523,7 +523,7 @@ fn having_to_where<H: PlanTailHost>(h: &H, q: u64) -> Result<bool, H::Error> {
     if (qi.flags & need) != need || (qi.flags & PT_QF_HAS_GSETS) != 0 {
         return Ok(false);
     }
-    let hav = h.query_part(q, 1)?[2];
+    let hav = h.read_grouping(q)?[2];
     let cur_q = h.read_from(qi.jointree)?[1];
     move_conjuncts(h, q, hav, cur_q, H::set_q_having, H::set_q_quals, |c| {
         if row_condition(h, q, c)? {
@@ -554,7 +554,7 @@ fn where_to_having<H: PlanTailHost>(h: &H, q: u64) -> Result<bool, H::Error> {
     if quals == 0 {
         return Ok(false);
     }
-    let hav = h.query_part(q, 1)?[2];
+    let hav = h.read_grouping(q)?[2];
     if h.may_raise(h.list_make2(qi.target_list, hav)?)? {
         return Ok(false);
     }

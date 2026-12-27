@@ -196,7 +196,7 @@ pub(crate) fn run_rows_outputs<H: PlanTailHost>(h: &H) -> Result<bool, H::Error>
         &[],
         &[0],
     )?;
-    let wcs = h.list_collect(h.query_part(q, 3)?[1])?;
+    let wcs = h.list_collect(h.read_dependencies(q)?[1])?;
     let mut scan_tlist = 0u64;
     for n in vars {
         let entry = run_rows_window_aggs(h, n)?;
@@ -209,7 +209,7 @@ pub(crate) fn run_rows_outputs<H: PlanTailHost>(h: &H) -> Result<bool, H::Error>
                 let winref = wf[1] & 0xFFFF_FFFF;
                 let mut whole = false;
                 for &wc in &wcs {
-                    let wi = h.read_winclause(wc, 0)?;
+                    let wi = h.read_window_clause(wc)?;
                     if (wi[0] & 0xFFFF_FFFF) == winref {
                         whole = window_is_whole_set(
                             wi[1] != 0,
@@ -446,7 +446,7 @@ pub(crate) fn run_rows_quiet<H: PlanTailHost>(h: &H) -> Result<(bool, bool), H::
             != 0;
     let unbounded = rinfos_raise || row_raises(h, sorted_exprs, relid, scored, has_offset)?;
     let bounded = !unbounded && lead_simple;
-    let sort_clause = h.query_part(q, 2)?[1];
+    let sort_clause = h.read_ordering(q)?[1];
     let tied = h.list_copy_tail(sort_clause, ntopk)?;
     let mut raises = (unbounded
         && h.ext(

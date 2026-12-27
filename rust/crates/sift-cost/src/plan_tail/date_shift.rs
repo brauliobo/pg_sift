@@ -184,7 +184,7 @@ fn values_shift_fd_ok<H: PlanTailHost>(
     if h.rte_info(rte)?.kind() != PT_RK_VALUES {
         return Ok(None);
     }
-    let vlists = h.rte_part(rte, 1)?[3];
+    let vlists = h.read_rte_source(rte)?[3];
     let rows = h.list_collect(vlists)?;
     if rows.is_empty() || rows.len() > 256 {
         return Ok(None);

@@ -3,7 +3,7 @@
 //! cover compilation, Top-N window reach, covering semi-join selection, and
 //! outer/semi join checks.
 
-use crate::cte_plan::pg::PgAstHost;
+use crate::scope_plan::ScopeHost;
 
 use crate::scope_plan::BT_EQUAL;
 use crate::scope_plan::SE_ACT_STRAT;
@@ -94,15 +94,15 @@ pub const fn semi_ok_check(
     !(semi || once) || (key_bound && (!key_array || scan || topk) && !by_key)
 }
 
-fn is_var_att<H: PgAstHost>(h: &H, n: u64, rti: i32, att: i16) -> Result<bool, H::Error> {
+fn is_var_att<H: ScopeHost>(h: &H, n: u64, rti: i32, att: i16) -> Result<bool, H::Error> {
     Ok(h.ext(CV_IS_VAR_ATT, n, 0, rti, &[], &[i32::from(att)], &mut [])?[0] != 0)
 }
 
-fn is_not_null<H: PgAstHost>(h: &H, n: u64, rti: i32, att: i16) -> Result<bool, H::Error> {
+fn is_not_null<H: ScopeHost>(h: &H, n: u64, rti: i32, att: i16) -> Result<bool, H::Error> {
     Ok(h.ext(CV_IS_NOT_NULL, n, 0, rti, &[], &[i32::from(att)], &mut [])?[0] != 0)
 }
 
-fn check_sublink_eq<H: PgAstHost>(
+fn check_sublink_eq<H: ScopeHost>(
     h: &H,
     testexpr: u64,
     outer_rti: i32,
@@ -133,7 +133,7 @@ fn check_sublink_eq<H: PgAstHost>(
 }
 
 /// Matches `sift_agg_scope_nested_arm` in `src/agg/scope/cover.c`.
-pub fn run_nested_arm<H: PgAstHost>(h: &H, b: u64, leg: u64) -> Result<Option<u64>, H::Error> {
+pub fn run_nested_arm<H: ScopeHost>(h: &H, b: u64, leg: u64) -> Result<Option<u64>, H::Error> {
     if h.ext0(CV_PLAIN_SELECT, b, 1, 0)?[0] == 0 {
         return Ok(None);
     }
@@ -325,7 +325,7 @@ pub fn run_nested_arm<H: PgAstHost>(h: &H, b: u64, leg: u64) -> Result<Option<u6
 }
 
 /// Matches `sift_agg_scope_match_mat_cte` in `src/agg/scope/cover.c`.
-pub fn run_match_mat_cte<H: PgAstHost>(
+pub fn run_match_mat_cte<H: ScopeHost>(
     h: &H,
     p: u64,
     legs: u64,
@@ -477,7 +477,7 @@ pub fn run_match_mat_cte<H: PgAstHost>(
 }
 
 /// Matches `sift_agg_scope_compile_member_cover`.
-pub fn run_compile_member_cover<H: PgAstHost>(
+pub fn run_compile_member_cover<H: ScopeHost>(
     h: &H,
     p: u64,
     clause: u64,
@@ -528,7 +528,7 @@ pub fn run_compile_member_cover<H: PgAstHost>(
 }
 
 /// Matches `sift_agg_scope_topk_in_reach`.
-pub fn run_topk_in_reach<H: PgAstHost>(h: &H, p: u64) -> Result<bool, H::Error> {
+pub fn run_topk_in_reach<H: ScopeHost>(h: &H, p: u64) -> Result<bool, H::Error> {
     let info = h.ext0(CV_TOPK_REACH_CALL, p, 0, 0)?;
     if info[0] == 0 {
         return Ok(true);
@@ -578,7 +578,7 @@ impl CoverBest {
 }
 
 /// Matches `cover_semi` in `src/agg/scope/cover.c`.
-pub fn run_cover_semi<H: PgAstHost>(h: &H, root: u64, rels: u64) -> Result<(u32, i16), H::Error> {
+pub fn run_cover_semi<H: ScopeHost>(h: &H, root: u64, rels: u64) -> Result<(u32, i16), H::Error> {
     let ctx = h.ext0(CV_COVER_SEMI_CTX, root, 0, 0)?;
     let (used, eq_classes, join_info_list) = (ctx[0], ctx[1], ctx[2]);
     let nec = h.slist_len(eq_classes)?;
@@ -687,7 +687,7 @@ pub fn run_cover_semi<H: PgAstHost>(h: &H, root: u64, rels: u64) -> Result<(u32,
 }
 
 /// Matches `sift_agg_scope_outer_join`.
-pub fn run_outer_join<H: PgAstHost>(h: &H, join_info_list: u64) -> Result<bool, H::Error> {
+pub fn run_outer_join<H: ScopeHost>(h: &H, join_info_list: u64) -> Result<bool, H::Error> {
     let n = h.slist_len(join_info_list)?;
     for i in 0..n {
         let sj = h.slist_nth(join_info_list, i)?;
@@ -700,7 +700,7 @@ pub fn run_outer_join<H: PgAstHost>(h: &H, join_info_list: u64) -> Result<bool, 
     Ok(false)
 }
 
-fn match_single_rel_subquery<H: PgAstHost>(
+fn match_single_rel_subquery<H: ScopeHost>(
     h: &H,
     sub: u64,
     expected_rel: u32,
@@ -732,7 +732,7 @@ fn match_single_rel_subquery<H: PgAstHost>(
 }
 
 /// Safe-Rust replacement for `cover_join` + `flatten_tree` using `SN_FROMEXPR`/`SN_JOINEXPR`/`SN_RTREF`.
-pub(crate) fn flatten_cover_node<H: PgAstHost>(
+pub(crate) fn flatten_cover_node<H: ScopeHost>(
     h: &H,
     n: u64,
     allow_semi: bool,

@@ -22,19 +22,7 @@ use crate::cte_plan::lateral::is_plain_rows;
 use crate::cte_plan::lateral::is_raising_lookup_shape;
 use crate::cte_plan::lateral::mapping_subquery_shape_ok;
 use crate::cte_plan::left_engine::run_rte_subquery;
-use crate::cte_plan::pg::EX_ANDS_IMPLICIT;
-use crate::cte_plan::pg::EX_HAS_SUBLINK;
-use crate::cte_plan::pg::EX_MAY_RAISE;
-use crate::cte_plan::pg::EX_NONSTRICT;
-use crate::cte_plan::pg::EX_PULL_VARNOS;
-use crate::cte_plan::pg::EX_VARS_LVL;
-use crate::cte_plan::pg::EX_VOLATILE;
-use crate::cte_plan::pg::PG_BMS;
-use crate::cte_plan::pg::PG_CTE;
-use crate::cte_plan::pg::PG_FIELDS;
-use crate::cte_plan::pg::PG_RTE;
 use crate::cte_plan::pg::PgAstExt;
-use crate::cte_plan::pg::PgAstHost;
 use crate::cte_plan::pg::RF_LATERAL;
 use crate::cte_plan::pg::RF_SEC_BARRIER;
 use crate::cte_plan::pg::RK_CTE;
@@ -47,6 +35,7 @@ use crate::cte_plan::pg::TAG_FUNC;
 use crate::cte_plan::pg::TAG_JOIN;
 use crate::cte_plan::pg::TAG_REF;
 use crate::cte_plan::pg::TAG_VAR;
+use crate::cte_plan::pg::{CteRead, PgAstHost};
 
 /// Module-local extension ops for `lateral_inline.c` (`op >= 400`).
 pub(crate) const LATC_SLOT: u32 = 400;
@@ -81,7 +70,7 @@ fn slot_write<H: PgAstHost>(h: &mut H, at: u64, val: u64) -> Result<(), H::Error
 }
 
 fn on_true<H: PgAstHost>(h: &mut H, quals: u64) -> Result<bool, H::Error> {
-    Ok(quals == 0 || (h.tag(quals)? == TAG_CONST && h.pg(PG_FIELDS, quals, 0, 6)?[3] != 0))
+    Ok(quals == 0 || (h.tag(quals)? == TAG_CONST && h.ast().const_fields(quals)?[3] != 0))
 }
 
 fn on_every_row<H: PgAstHost>(h: &mut H, jk: u32, quals: u64) -> Result<bool, H::Error> {
@@ -93,7 +82,7 @@ fn one_row_query<H: PgAstHost>(h: &mut H, sq: u64) -> Result<bool, H::Error> {
         return Ok(false);
     }
     let qi = h.qinfo(sq)?;
-    let vol = h.expr_bool(EX_VOLATILE, sq, 0)?;
+    let vol = h.ast().volatile(sq)?;
     if !is_one_row_shape(qi[0], vol) {
         return Ok(false);
     }
@@ -101,14 +90,14 @@ fn one_row_query<H: PgAstHost>(h: &mut H, sq: u64) -> Result<bool, H::Error> {
 }
 
 fn fromless_row<H: PgAstHost>(h: &mut H, rte: u64) -> Result<bool, H::Error> {
-    let ri = h.pg(PG_RTE, rte, 0, 0)?;
+    let ri = h.ast().rte_fields(rte)?;
     if (ri[0] & 0xF) != RK_SUBQUERY || ri[1] == 0 {
         return Ok(false);
     }
     let s = ri[1];
     let sqi = h.qinfo(s)?;
     let sjq = if sqi[2] != 0 {
-        h.pg(PG_FIELDS, sqi[2], 0, 1)?[1]
+        h.ast().from_fields(sqi[2])?[1]
     } else {
         0
     };
@@ -116,12 +105,12 @@ fn fromless_row<H: PgAstHost>(h: &mut H, rte: u64) -> Result<bool, H::Error> {
         return Ok(false);
     }
     let orow = one_row_query(h, s)?;
-    let qraise = sjq != 0 && h.expr_bool(EX_MAY_RAISE, sjq, 0)?;
+    let qraise = sjq != 0 && h.ast().may_raise(sjq)?;
     Ok(is_fromless_row(true, orow, sqi[0], qraise))
 }
 
 fn function_rows<H: PgAstHost>(h: &mut H, rte: u64) -> Result<bool, H::Error> {
-    let ri = h.pg(PG_RTE, rte, 0, 0)?;
+    let ri = h.ast().rte_fields(rte)?;
     let k = ri[0] & 0xF;
     if k == RK_FUNCTION {
         return Ok(true);
@@ -142,7 +131,7 @@ fn table_rows<H: PgAstHost>(
     loop {
         let t = h.tag(n)?;
         if t == TAG_REF {
-            let rti = h.pg(PG_FIELDS, n, 0, 0)?[0] as i32;
+            let rti = h.ast().range_ref(n)?;
             let Some(ri) = h.rt_fetch(q, rti)? else {
                 return Ok(false);
             };
@@ -151,11 +140,11 @@ fn table_rows<H: PgAstHost>(
         if t != TAG_JOIN {
             return Ok(false);
         }
-        let jf = h.pg(PG_FIELDS, n, 0, 2)?;
+        let jf = h.ast().join_fields(n)?;
         if jf[0] as u32 != JOIN_KIND_LEFT || h.tag(jf[2])? != TAG_REF {
             return Ok(false);
         }
-        let rrti = h.pg(PG_FIELDS, jf[2], 0, 0)?[0] as i32;
+        let rrti = h.ast().range_ref(jf[2])?;
         let Some(ri) = h.rt_fetch(q, rrti)? else {
             return Ok(false);
         };
@@ -163,7 +152,7 @@ fn table_rows<H: PgAstHost>(
             return Ok(false);
         }
         items.insert(rrti);
-        let jrti = h.pg(PG_FIELDS, n, 1, 2)?[0] as i32;
+        let jrti = h.ast().join_alias(n)?[0] as i32;
         if jrti != 0 {
             items.insert(jrti);
         }
@@ -183,14 +172,14 @@ fn raising_inline_ok<H: PgAstHost>(
         return Ok(true);
     }
     let qi = h.qinfo(q)?;
-    let jt = h.pg(PG_FIELDS, qi[2], 0, 1)?;
-    let jf = h.pg(PG_FIELDS, j, 0, 2)?;
+    let jt = h.ast().from_fields(qi[2])?;
+    let jf = h.ast().join_fields(j)?;
     if h.list_len(jt[0])? != 1
         || h.list_nth(jt[0], 0)? != j
         || (qi[0] & (QF_HAS_AGGS | QF_GROUP)) == 0
         || (qi[0] & (QF_WINDOW | QF_TARGET_SRFS | QF_GSETS)) != 0
-        || h.expr_bool(EX_HAS_SUBLINK, jt[1], 0)?
-        || h.expr_bool(EX_HAS_SUBLINK, jf[3], 0)?
+        || h.ast().has_sublink(jt[1])?
+        || h.ast().has_sublink(jf[3])?
     {
         return Ok(false);
     }
@@ -198,8 +187,8 @@ fn raising_inline_ok<H: PgAstHost>(
     if !table_rows(h, q, jf[1], &mut items)? {
         return Ok(false);
     }
-    let qvars = h.expr_u64(EX_PULL_VARNOS, jt[1], 0)?;
-    let jvars = h.expr_u64(EX_PULL_VARNOS, jf[3], 0)?;
+    let qvars = h.ast().pull_varnos(jt[1])?;
+    let jvars = h.ast().pull_varnos(jf[3])?;
     let mut conflict = h.bms_has(qvars, rti)?
         || h.bms_has(jvars, rti)?
         || (jrti != 0 && (h.bms_has(qvars, jrti)? || h.bms_has(jvars, jrti)?));
@@ -239,7 +228,7 @@ pub fn run_lateral_raising_ok<H: PgAstHost>(
         return Ok(true);
     }
     let qi = h.qinfo(q)?;
-    let fl = h.pg(PG_FIELDS, qi[2], 0, 1)?[0];
+    let fl = h.ast().from_fields(qi[2])?[0];
     if h.list_len(fl)? != 1 {
         return Ok(false);
     }
@@ -247,21 +236,21 @@ pub fn run_lateral_raising_ok<H: PgAstHost>(
     if h.tag(j)? != TAG_JOIN {
         return Ok(false);
     }
-    let jf = h.pg(PG_FIELDS, j, 0, 2)?;
+    let jf = h.ast().join_fields(j)?;
     let jk = jf[0] as u32;
     if (jk != JOIN_KIND_INNER && jk != JOIN_KIND_LEFT)
         || !on_every_row(h, jk, jf[3])?
         || h.tag(jf[2])? != TAG_REF
-        || h.pg(PG_FIELDS, jf[2], 0, 0)?[0] as i32 != rti
+        || h.ast().range_ref(jf[2])? != rti
     {
         return Ok(false);
     }
-    let jrti = h.pg(PG_FIELDS, j, 1, 2)?[0] as i32;
+    let jrti = h.ast().join_alias(j)?[0] as i32;
     raising_inline_ok(h, q, rti, jrti, raising, j)
 }
 
 fn raising_lookup<H: PgAstHost>(h: &mut H, rte: u64) -> Result<Option<Vec<i32>>, H::Error> {
-    let ri = h.pg(PG_RTE, rte, 0, 0)?;
+    let ri = h.ast().rte_fields(rte)?;
     if (ri[0] & 0xF) != RK_SUBQUERY || ri[1] == 0 {
         return Ok(None);
     }
@@ -274,8 +263,8 @@ fn raising_lookup<H: PgAstHost>(h: &mut H, rte: u64) -> Result<Option<Vec<i32>>,
     let mut raising = Vec::new();
     for i in 0..ntl {
         let te = h.list_nth(sqi[3], i)?;
-        let tf = h.pg(PG_FIELDS, te, 0, 4)?;
-        if tf[2] == 0 && h.expr_bool(EX_MAY_RAISE, tf[0], 0)? {
+        let tf = h.ast().target_fields(te)?;
+        if tf[2] == 0 && h.ast().may_raise(tf[0])? {
             if tf[3] != 0 {
                 return Ok(None);
             }
@@ -290,7 +279,7 @@ fn inline_in<H: PgAstHost>(h: &mut H, q: u64, at: u64) -> Result<bool, H::Error>
     if h.tag(node)? != TAG_JOIN {
         return Ok(false);
     }
-    let jf = h.pg(PG_FIELDS, node, 0, 2)?;
+    let jf = h.ast().join_fields(node)?;
     let jk = jf[0] as u32;
     if jk != JOIN_KIND_INNER && jk != JOIN_KIND_LEFT {
         return Ok(false);
@@ -302,11 +291,11 @@ fn inline_in<H: PgAstHost>(h: &mut H, q: u64, at: u64) -> Result<bool, H::Error>
     if h.tag(jf[2])? != TAG_REF {
         return Ok(false);
     }
-    let rti = h.pg(PG_FIELDS, jf[2], 0, 0)?[0] as i32;
+    let rti = h.ast().range_ref(jf[2])?;
     let Some(ri) = h.rt_fetch(q, rti)? else {
         return Ok(false);
     };
-    let jrti = h.pg(PG_FIELDS, node, 1, 2)?[0] as i32;
+    let jrti = h.ast().join_alias(node)?[0] as i32;
     let is_fromless = fromless_row(h, ri[3])?;
     let mut raising = Vec::new();
     if !is_fromless {
@@ -323,8 +312,8 @@ fn inline_in<H: PgAstHost>(h: &mut H, q: u64, at: u64) -> Result<bool, H::Error>
         let ntl = h.list_len(stl)?;
         for i in 0..ntl {
             let te = h.list_nth(stl, i)?;
-            let tf = h.pg(PG_FIELDS, te, 0, 4)?;
-            if h.expr_bool(EX_MAY_RAISE, tf[0], 0)? {
+            let tf = h.ast().target_fields(te)?;
+            if h.ast().may_raise(tf[0])? {
                 raising.push(tf[1] as i32);
             }
         }
@@ -352,7 +341,7 @@ fn repeat_from_slots<H: PgAstHost>(
     jt: u64,
     mut step: impl FnMut(&mut H, u64) -> Result<bool, H::Error>,
 ) -> Result<bool, H::Error> {
-    let fl = h.pg(PG_FIELDS, jt, 0, 1)?[0];
+    let fl = h.ast().from_fields(jt)?[0];
     let n = h.list_len(fl)?;
     let mut found = false;
     for i in 0..n {
@@ -374,7 +363,7 @@ fn find_join_member<H: PgAstHost>(
     let node = slot_read(h, at)?;
     let t = h.tag(node)?;
     if t == TAG_REF {
-        return Ok(if h.pg(PG_FIELDS, node, 0, 0)?[0] as i32 == rti {
+        return Ok(if h.ast().range_ref(node)? == rti {
             at
         } else {
             0
@@ -383,8 +372,8 @@ fn find_join_member<H: PgAstHost>(
     if t != TAG_JOIN {
         return Ok(0);
     }
-    let jf = h.pg(PG_FIELDS, node, 0, 2)?;
-    let jf2 = h.pg(PG_FIELDS, node, 1, 2)?;
+    let jf = h.ast().join_fields(node)?;
+    let jf2 = h.ast().join_alias(node)?;
     let jk = jf[0] as u32;
     let jk_ok = jk == JOIN_KIND_INNER || (allow_left && jk == JOIN_KIND_LEFT);
     if !jk_ok || jf2[1] == 0 {
@@ -422,7 +411,7 @@ fn inner_member<H: PgAstHost>(h: &mut H, at: u64, rti: i32) -> Result<u64, H::Er
 
 fn reads_table_column<H: PgAstHost>(h: &mut H, stack: &[u64], v: u64) -> Result<bool, H::Error> {
     let q = stack[0];
-    let vf = h.pg(PG_FIELDS, v, 0, 5)?;
+    let vf = h.ast().var_fields(v)?;
     let varno = vf[0] as i32;
     let attno = vf[1] as i32;
     let Some(ri) = h.rt_fetch(q, varno)? else {
@@ -442,12 +431,12 @@ fn reads_table_column<H: PgAstHost>(h: &mut H, stack: &[u64], v: u64) -> Result<
     if !is_plain_rows(bqi[0]) || attno <= 0 {
         return Ok(false);
     }
-    let te = h.expr_u64(crate::cte_plan::pg::EX_GET_TLE, bqi[3], attno as u64)?;
+    let te = h.ast().get_tle(bqi[3], attno as u64)?;
     if te == 0 {
         return Ok(false);
     }
-    let expr = h.pg(PG_FIELDS, te, 0, 4)?[0];
-    if h.tag(expr)? != TAG_VAR || h.pg(PG_FIELDS, expr, 0, 5)?[2] != 0 {
+    let expr = h.ast().target_fields(te)?[0];
+    if h.tag(expr)? != TAG_VAR || h.ast().var_fields(expr)?[2] != 0 {
         return Ok(false);
     }
     reads_table_column(h, &sub_stack, expr)
@@ -461,12 +450,12 @@ fn elem_null_fails_on<H: PgAstHost>(
     if quals == 0 {
         return Ok(false);
     }
-    let conjs = h.expr_u64(EX_ANDS_IMPLICIT, quals, 0)?;
+    let conjs = h.ast().ands_implicit(quals)?;
     let n = h.list_len(conjs)?;
     for i in 0..n {
         let c = h.list_nth(conjs, i)?;
-        if !h.expr_bool(EX_NONSTRICT, c, 0)? {
-            let vnos = h.expr_u64(EX_PULL_VARNOS, c, 0)?;
+        if !h.ast().nonstrict(c)? {
+            let vnos = h.ast().pull_varnos(c)?;
             let has = h.bms_has(vnos, elem_rti)?;
             h.bms_free(vnos)?;
             if has {
@@ -484,14 +473,14 @@ fn expr_null_without_elem<H: PgAstHost>(
     dim_rti: i32,
 ) -> Result<bool, H::Error> {
     if h.tag(e)? == TAG_VAR {
-        let vf = h.pg(PG_FIELDS, e, 0, 5)?;
+        let vf = h.ast().var_fields(e)?;
         let vn = vf[0] as i32;
         return Ok(vf[2] == 0 && (vn == elem_rti || vn == dim_rti));
     }
-    if h.expr_bool(EX_NONSTRICT, e, 0)? {
+    if h.ast().nonstrict(e)? {
         return Ok(false);
     }
-    let rels = h.expr_u64(EX_PULL_VARNOS, e, 0)?;
+    let rels = h.ast().pull_varnos(e)?;
     let ok = h.bms_has(rels, elem_rti)? || h.bms_has(rels, dim_rti)?;
     h.bms_free(rels)?;
     Ok(ok)
@@ -503,7 +492,7 @@ fn inline_mapping_at<H: PgAstHost>(h: &mut H, stack: &[u64], at: u64) -> Result<
     if h.tag(outer)? != TAG_JOIN {
         return Ok(false);
     }
-    let ojf = h.pg(PG_FIELDS, outer, 0, 2)?;
+    let ojf = h.ast().join_fields(outer)?;
     let ojk = ojf[0] as u32;
     let (ols, ors) = join_child_slots(h, outer)?;
     if ((ojk == JOIN_KIND_INNER || ojk == JOIN_KIND_LEFT) && inline_mapping_at(h, stack, ols)?)
@@ -517,7 +506,7 @@ fn inline_mapping_at<H: PgAstHost>(h: &mut H, stack: &[u64], at: u64) -> Result<
     {
         return Ok(false);
     }
-    let rti = h.pg(PG_FIELDS, ojf[2], 0, 0)?[0] as i32;
+    let rti = h.ast().range_ref(ojf[2])?;
     let Some(ri) = h.rt_fetch(q, rti)? else {
         return Ok(false);
     };
@@ -529,14 +518,14 @@ fn inline_mapping_at<H: PgAstHost>(h: &mut H, stack: &[u64], at: u64) -> Result<
     if !mapping_subquery_shape_ok(sqi[0]) {
         return Ok(false);
     }
-    let sfl = h.pg(PG_FIELDS, sqi[2], 0, 1)?[0];
+    let sfl = h.ast().from_fields(sqi[2])?[0];
     let map = h.list_nth(sfl, 0)?;
-    let mjf = h.pg(PG_FIELDS, map, 0, 2)?;
+    let mjf = h.ast().join_fields(map)?;
     if mjf[0] as u32 != JOIN_KIND_LEFT || h.tag(mjf[1])? != TAG_REF || h.tag(mjf[2])? != TAG_REF {
         return Ok(false);
     }
-    let elem_rti = h.pg(PG_FIELDS, mjf[1], 0, 0)?[0] as i32;
-    let dim_rti = h.pg(PG_FIELDS, mjf[2], 0, 0)?[0] as i32;
+    let elem_rti = h.ast().range_ref(mjf[1])?;
+    let dim_rti = h.ast().range_ref(mjf[2])?;
     let (Some(eri), Some(dri)) = (h.rt_fetch(s, elem_rti)?, h.rt_fetch(s, dim_rti)?) else {
         return Ok(false);
     };
@@ -547,17 +536,17 @@ fn inline_mapping_at<H: PgAstHost>(h: &mut H, stack: &[u64], at: u64) -> Result<
         return Ok(false);
     }
     let rtf = h.list_nth(eri[1], 0)?;
-    let fe = h.pg(PG_FIELDS, rtf, 1, 9)?[0];
+    let fe = h.ast().range_function(rtf)?;
     if h.tag(fe)? != TAG_FUNC {
         return Ok(false);
     }
-    let fargs = h.pg(PG_FIELDS, fe, 0, 9)?[0];
+    let fargs = h.ast().function_fields(fe)?[0];
     if h.list_len(fargs)? != 1 {
         return Ok(false);
     }
     let arg0 = h.list_nth(fargs, 0)?;
-    let lv0 = h.expr_u64(EX_VARS_LVL, arg0, 0)?;
-    let lv1 = h.expr_u64(EX_VARS_LVL, arg0, 1)?;
+    let lv0 = h.ast().vars_lvl(arg0, 0)?;
+    let lv1 = h.ast().vars_lvl(arg0, 1)?;
     let ok_lv = lv0 == 0 && h.list_len(lv1)? == 1;
     let doc = if ok_lv { h.list_nth(lv1, 0)? } else { 0 };
     h.list_free(lv0)?;
@@ -582,21 +571,21 @@ fn inline_mapping_at<H: PgAstHost>(h: &mut H, stack: &[u64], at: u64) -> Result<
         let ntl = h.list_len(sqi[3])?;
         for i in 0..ntl {
             let te = h.list_nth(sqi[3], i)?;
-            let expr = h.pg(PG_FIELDS, te, 0, 4)?[0];
+            let expr = h.ast().target_fields(te)?[0];
             if !expr_null_without_elem(h, expr, elem_rti, dim_rti)? {
                 return Ok(false);
             }
         }
     }
-    let doc_varno = h.pg(PG_FIELDS, doc, 0, 5)?[0] as i32;
+    let doc_varno = h.ast().var_fields(doc)?[0] as i32;
     if !reads_table_column(h, stack, doc)?
         || inner_member(h, ols, doc_varno)? == 0
-        || h.expr_bool(EX_VOLATILE, s, 0)?
-        || h.expr_bool(EX_MAY_RAISE, sqi[3], 0)?
+        || h.ast().volatile(s)?
+        || h.ast().may_raise(sqi[3])?
     {
         return Ok(false);
     }
-    let jrti = h.pg(PG_FIELDS, outer, 1, 2)?[0] as i32;
+    let jrti = h.ast().join_alias(outer)?[0] as i32;
     if h.ext(LATC_COLS_WHOLE, q, jrti as u64, rti, &[], &[], &mut [])?[0] != 0 {
         return Ok(false);
     }
@@ -620,7 +609,7 @@ fn walk_mappings<H: PgAstHost>(h: &mut H, stack: &mut Vec<u64>, q: u64) -> Resul
     let nctes = h.list_len(qi2[1])?;
     for i in 0..nctes {
         let cte = h.list_nth(qi2[1], i)?;
-        let cq = h.pg(PG_CTE, cte, 0, 0)?[1];
+        let cq = h.ast().cte_fields(cte, 0)?[1];
         if cq != 0 {
             found |= walk_mappings(h, stack, cq)?;
         }
@@ -628,7 +617,7 @@ fn walk_mappings<H: PgAstHost>(h: &mut H, stack: &mut Vec<u64>, q: u64) -> Resul
     let nrt = h.list_len(qi[1])?;
     for i in 0..nrt {
         let rte = h.list_nth(qi[1], i)?;
-        let ri = h.pg(PG_RTE, rte, 0, 0)?;
+        let ri = h.ast().rte_fields(rte)?;
         if (ri[0] & 0xF) == RK_SUBQUERY && ri[1] != 0 {
             found |= walk_mappings(h, stack, ri[1])?;
         }
@@ -640,7 +629,7 @@ fn walk_mappings<H: PgAstHost>(h: &mut H, stack: &mut Vec<u64>, q: u64) -> Resul
     }
     h.list_free(sls)?;
     if is_joined_rows(qi[0]) && qi[2] != 0 {
-        let fl = h.pg(PG_FIELDS, qi[2], 0, 1)?[0];
+        let fl = h.ast().from_fields(qi[2])?[0];
         if h.list_len(fl)? == 1 {
             let slot = from_elem_slot(h, fl, 0)?;
             found |= inline_mapping_at(h, stack, slot)?;
@@ -668,7 +657,7 @@ fn only_dim_and_laterals<H: PgAstHost>(
 ) -> Result<bool, H::Error> {
     let t = h.tag(n)?;
     if t == TAG_REF {
-        let rti = h.pg(PG_FIELDS, n, 0, 0)?[0] as i32;
+        let rti = h.ast().range_ref(n)?;
         if rti == dim_rti {
             return Ok(true);
         }
@@ -680,7 +669,7 @@ fn only_dim_and_laterals<H: PgAstHost>(
     if t != TAG_JOIN {
         return Ok(false);
     }
-    let jf = h.pg(PG_FIELDS, n, 0, 2)?;
+    let jf = h.ast().join_fields(n)?;
     Ok(
         only_dim_and_laterals(h, q, jf[1], dim_rti)?
             && only_dim_and_laterals(h, q, jf[2], dim_rti)?,
@@ -701,7 +690,7 @@ fn place_dimension_unnest<H: PgAstHost>(h: &mut H, q: u64, at: u64) -> Result<bo
     if h.tag(j)? != TAG_JOIN {
         return Ok(false);
     }
-    let jf = h.pg(PG_FIELDS, j, 0, 2)?;
+    let jf = h.ast().join_fields(j)?;
     let jk = jf[0] as u32;
     let (ls, rs) = join_child_slots(h, j)?;
     if (jk == JOIN_KIND_INNER || jk == JOIN_KIND_LEFT)
@@ -710,7 +699,7 @@ fn place_dimension_unnest<H: PgAstHost>(h: &mut H, q: u64, at: u64) -> Result<bo
     {
         return Ok(true);
     }
-    let jf2 = h.pg(PG_FIELDS, j, 1, 2)?;
+    let jf2 = h.ast().join_alias(j)?;
     if jk != JOIN_KIND_LEFT
         || jf2[1] == 0
         || !on_every_row(h, jk, jf[3])?
@@ -719,7 +708,7 @@ fn place_dimension_unnest<H: PgAstHost>(h: &mut H, q: u64, at: u64) -> Result<bo
     {
         return Ok(false);
     }
-    let urti = h.pg(PG_FIELDS, jf[2], 0, 0)?[0] as i32;
+    let urti = h.ast().range_ref(jf[2])?;
     let Some(ri) = h.rt_fetch(q, urti)? else {
         return Ok(false);
     };
@@ -735,7 +724,7 @@ fn place_dimension_unnest<H: PgAstHost>(h: &mut H, q: u64, at: u64) -> Result<bo
     if h.tag(arr)? != TAG_VAR {
         return Ok(false);
     }
-    let vf = h.pg(PG_FIELDS, arr, 0, 5)?;
+    let vf = h.ast().var_fields(arr)?;
     let dim_rti = vf[0] as i32;
     if vf[2] != 0 {
         return Ok(false);
@@ -748,14 +737,14 @@ fn place_dimension_unnest<H: PgAstHost>(h: &mut H, q: u64, at: u64) -> Result<bo
     }
     let mut crossed = BTreeSet::new();
     let member = dim_target_member(h, ls, dim_rti, &mut crossed)?;
-    if member == 0 || h.expr_bool(EX_VOLATILE, q, 0)? {
+    if member == 0 || h.ast().volatile(q)? {
         return Ok(false);
     }
     // Check array->varnullingrels subset of crossed
     let mut x = -1i32;
     if vf[3] != 0 {
         loop {
-            let nxt = h.pg(PG_BMS, vf[3], x as u64, 0)?[0] as i32;
+            let nxt = h.ast().bitmap_next(vf[3], x)?;
             if nxt < 0 {
                 break;
             }
@@ -798,7 +787,7 @@ fn drop_in<H: PgAstHost>(
 ) -> Result<u64, H::Error> {
     let t = h.tag(jt)?;
     if t == TAG_FROM {
-        let fl = h.pg(PG_FIELDS, jt, 0, 1)?[0];
+        let fl = h.ast().from_fields(jt)?[0];
         let n = h.list_len(fl)?;
         for i in 0..n {
             let slot = from_elem_slot(h, fl, i)?;
@@ -813,7 +802,7 @@ fn drop_in<H: PgAstHost>(
     if t != TAG_JOIN {
         return Ok(jt);
     }
-    let jf2 = h.pg(PG_FIELDS, jt, 1, 2)?;
+    let jf2 = h.ast().join_alias(jt)?;
     let jrti = jf2[0] as i32;
     let mut inner = around.clone();
     if jrti != 0 {
@@ -830,18 +819,15 @@ fn drop_in<H: PgAstHost>(
     if rnew != rcur {
         slot_write(h, rs, rnew)?;
     }
-    let jf = h.pg(PG_FIELDS, jt, 0, 2)?;
+    let jf = h.ast().join_fields(jt)?;
     if jf[0] as u32 != JOIN_KIND_LEFT || h.tag(jf[2])? != TAG_REF {
         return Ok(jt);
     }
-    let rti = h.pg(PG_FIELDS, jf[2], 0, 0)?[0] as i32;
+    let rti = h.ast().range_ref(jf[2])?;
     let Some(ri) = h.rt_fetch(q, rti)? else {
         return Ok(jt);
     };
-    if (ri[0] & 0xF) != RK_SUBQUERY
-        || !one_row_query(h, ri[1])?
-        || h.expr_bool(EX_VOLATILE, jf[3], 0)?
-    {
+    if (ri[0] & 0xF) != RK_SUBQUERY || !one_row_query(h, ri[1])? || h.ast().volatile(jf[3])? {
         return Ok(jt);
     }
     let ar: Vec<i32> = around.iter().copied().collect();
@@ -866,13 +852,13 @@ pub fn run_drop_level<H: PgAstHost>(h: &mut H, q: u64) -> Result<(), H::Error> {
     }
     let nctes = h.list_len(qi2[1])?;
     for i in 0..nctes {
-        let cq = h.pg(PG_CTE, h.list_nth(qi2[1], i)?, 0, 0)?[1];
+        let cq = h.ast().cte_fields(h.list_nth(qi2[1], i)?, 0)?[1];
         run_drop_level(h, cq)?;
     }
     if qi2[0] == 0 {
         let nrt = h.list_len(qi[1])?;
         for i in 0..nrt {
-            let ri = h.pg(PG_RTE, h.list_nth(qi[1], i)?, 0, 0)?;
+            let ri = h.ast().rte_fields(h.list_nth(qi[1], i)?)?;
             if (ri[0] & 0xF) == RK_SUBQUERY && (ri[0] & RF_SEC_BARRIER) == 0 {
                 run_drop_level(h, ri[1])?;
             }

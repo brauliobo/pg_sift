@@ -2,7 +2,7 @@
 //! distinct counts, key count eligibility, key filters, 6-bit bin-filter masks,
 //! and scan-by-key verification.
 
-use crate::cte_plan::pg::PgAstHost;
+use crate::scope_plan::ScopeHost;
 
 use crate::scope_plan::AGG_COUNT_DISTINCT;
 use crate::scope_plan::BT_EQUAL;
@@ -158,7 +158,7 @@ pub fn key_count_ok_pure(
 pub(crate) type DistinctCountOut = (i32, i32, u32, u32);
 
 /// Matches `sift_agg_scope_distinct_count` returning `(slot, fclause, vartype, aggtype)`.
-pub fn run_distinct_count<H: PgAstHost>(
+pub fn run_distinct_count<H: ScopeHost>(
     h: &H,
     p: u64,
     a: u64,
@@ -244,14 +244,14 @@ pub fn run_distinct_count<H: PgAstHost>(
     Ok(Some((slot, fclause, vtype, aggtype)))
 }
 
-fn runtime_stable<H: PgAstHost>(h: &H, r: u64) -> Result<bool, H::Error> {
+fn runtime_stable<H: ScopeHost>(h: &H, r: u64) -> Result<bool, H::Error> {
     Ok(!h.sexpr_bool(SE_CONTAIN_VAR, r, 0)?
         && !h.sexpr_bool(SE_CONTAIN_VOLATILE, r, 0)?
         && !h.sexpr_bool(SE_CONTAIN_SUBPLANS, r, 0)?
         && !h.sexpr_bool(SE_CONTAIN_AGG_WIN, r, 0)?)
 }
 
-fn key_args<H: PgAstHost>(
+fn key_args<H: ScopeHost>(
     h: &H,
     p: u64,
     key_type: u32,
@@ -319,7 +319,7 @@ fn key_args<H: PgAstHost>(
     Ok(Some(r))
 }
 
-fn key_clause<H: PgAstHost>(
+fn key_clause<H: ScopeHost>(
     h: &H,
     p: u64,
     key_type: u32,
@@ -363,7 +363,7 @@ fn key_clause<H: PgAstHost>(
 }
 
 /// Matches `sift_agg_scope_key_filter` in `src/agg/scope/keys.c`.
-pub fn run_key_filter<H: PgAstHost>(h: &H, p: u64) -> Result<bool, H::Error> {
+pub fn run_key_filter<H: ScopeHost>(h: &H, p: u64) -> Result<bool, H::Error> {
     let kf = h.ext0(KY_PLAN_INFO, p, 0, 1)?;
     let (outer, pairs_query, pairs_joininfo, packed) = (kf[0], kf[1], kf[2], kf[3]);
     let key_type = (packed & 0xFFFF_FFFF) as u32;
@@ -452,7 +452,7 @@ pub fn run_key_filter<H: PgAstHost>(h: &H, p: u64) -> Result<bool, H::Error> {
 }
 
 /// Matches `sift_agg_scope_bin_filter` in `src/agg/scope/keys.c`.
-pub fn run_bin_filter<H: PgAstHost>(h: &H, p: u64, n: u64) -> Result<Option<(i32, i32)>, H::Error> {
+pub fn run_bin_filter<H: ScopeHost>(h: &H, p: u64, n: u64) -> Result<Option<(i32, i32)>, H::Error> {
     let tag = h.stag(n)?;
     if tag == ST_NULLTEST {
         let nt = h.snode(n, SN_NULLTEST)?;
@@ -540,7 +540,7 @@ pub fn run_bin_filter<H: PgAstHost>(h: &H, p: u64, n: u64) -> Result<Option<(i32
 }
 
 /// Matches `sift_agg_scope_scan_by_key_ok` eligibility checks.
-pub fn run_scan_by_key_ok<H: PgAstHost>(
+pub fn run_scan_by_key_ok<H: ScopeHost>(
     h: &H,
     p: u64,
     out_rel: u64,

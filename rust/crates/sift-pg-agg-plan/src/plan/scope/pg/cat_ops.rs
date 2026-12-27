@@ -436,7 +436,8 @@ pub fn xdim_op(a: u64, b: u64, in_u64: &[u64; 9]) -> Result<[u64; 4], SiftError>
     match b {
         3 => {
             let ext = u2p(fd_get(fd_addr(u2p(a), FD_AGGPLAN_SPEC), FD_SIFTAGGSPEC_EXT));
-            let xd = u2p(p2u(fd_addr(ext, FD_SIFTAGGEXT_DIM)) + g(0) * struct_size(SZ_SIFTAGGXDIM));
+            let xd = fd_addr(ext, FD_SIFTAGGEXT_DIM)
+                .wrapping_byte_add((g(0) * struct_size(SZ_SIFTAGGXDIM)) as usize);
             fd_set_batch(
                 xd,
                 [
@@ -508,7 +509,8 @@ pub fn xdim_op(a: u64, b: u64, in_u64: &[u64; 9]) -> Result<[u64; 4], SiftError>
         _ => {
             let ext = u2p(fd_get(fd_addr(u2p(a), FD_AGGPLAN_SPEC), FD_SIFTAGGSPEC_EXT));
             let di = if g(0) == 0 { g(1) } else { g(1) >> 16 };
-            let xd = u2p(p2u(fd_addr(ext, FD_SIFTAGGEXT_DIM)) + di * struct_size(SZ_SIFTAGGXDIM));
+            let xd = fd_addr(ext, FD_SIFTAGGEXT_DIM)
+                .wrapping_byte_add((di * struct_size(SZ_SIFTAGGXDIM)) as usize);
             if g(0) == 0 {
                 let [nk, np, md, fr, pr, so] = fd_batch(
                     xd,

@@ -1,7 +1,6 @@
 #![cfg(feature = "host-pg")]
 use crate::plan::bridge::pg_ast::pg_equal;
 use crate::plan::consts::{F_INT2_JSONB, F_INT4_JSONB, F_INT8_JSONB, F_UNNEST_ANYARRAY};
-use crate::plan::cte::engines::pg_cb_rs;
 use crate::plan::cte::leaf::{
     FD_AGG_FILTER, FD_AGG_LVLSUP, FD_ALIAS_COLNAMES, FD_CVIO_ARG, FD_FE_ARGS, FD_FROM_LIST,
     FD_FROM_QUALS, FD_JOIN_LARG, FD_JOIN_QUALS, FD_JOIN_RARG, FD_JOIN_RTI, FD_JOIN_TYPE,
@@ -324,8 +323,8 @@ fn reads_walk_rec(
 struct LatHost;
 impl PgAstHost for LatHost {
     type Error = SiftError;
-    fn pg(&self, op: u32, a: u64, b: u64, c: i32) -> Result<[u64; 4], SiftError> {
-        pg_cb_rs(op, a, b, c)
+    fn ast(&self) -> &impl sift_vec::cte_plan::pg::CteRead<Error = SiftError> {
+        &crate::plan::bridge::pg_ast::PgCteHost
     }
     fn ext(
         &self,

@@ -106,7 +106,7 @@ pub fn flatten_join_vars<H: PlanTailHost>(h: &H, n: u64, rtable: u64) -> Result<
         if v.varlevelsup == 0 && v.varno >= 1 && v.varno <= rlen {
             let rte = h.rt_fetch(v.varno, rtable)?;
             if h.rte_info(rte)?.kind() == PT_RK_JOIN {
-                let rp2 = h.rte_part(rte, 2)?;
+                let rp2 = h.read_rte_join(rte)?;
                 if rp2[3] == PT_JOIN_INNER
                     && v.varattno >= 1
                     && (v.varattno as usize) <= h.list_len(rp2[0])?
@@ -281,7 +281,7 @@ fn trace_unique_for_key<H: PlanTailHost>(
         return Ok(None);
     }
     let qi = h.query_info(cur)?;
-    let setop = h.query_part(cur, 1)?[3];
+    let setop = h.read_grouping(cur)?[3];
     if setop != 0 {
         let mut refs = Vec::new();
         if !collect_union_arms(h, qi.rtable, setop, &mut refs)? || refs.is_empty() {
@@ -292,7 +292,7 @@ fn trace_unique_for_key<H: PlanTailHost>(
         let mut common = PT_OID_INVALID;
         for rti in refs {
             let arte = h.rt_fetch(rti, qi.rtable)?;
-            let sub = h.rte_part(arte, 1)?[0];
+            let sub = h.read_rte_source(arte)?[0];
             let Some(r) = trace_unique_for_key(h, &next_p, sub, dist_att, key_att, depth + 1)?
             else {
                 return Ok(None);
@@ -349,7 +349,7 @@ fn trace_unique_for_key<H: PlanTailHost>(
         PT_RK_SUBQUERY => {
             let mut next_p = parents.to_vec();
             next_p.push(cur);
-            let sub = h.rte_part(rte, 1)?[0];
+            let sub = h.read_rte_source(rte)?[0];
             trace_unique_for_key(h, &next_p, sub, vd.varattno, vk.varattno, depth + 1)
         }
         PT_RK_CTE if !ri.flag(PT_RF_SELF_REF) => {
@@ -360,8 +360,8 @@ fn trace_unique_for_key<H: PlanTailHost>(
                 } else {
                     parents[level as usize]
                 };
-                let cname = h.rte_part(rte, 1)?[1];
-                for cte in h.list_collect(h.query_part(owner, 3)?[0])? {
+                let cname = h.read_rte_source(rte)?[1];
+                for cte in h.list_collect(h.read_dependencies(owner)?[0])? {
                     let ci = h.read_cte(cte)?;
                     if h.expr_str_eq(ci[0], cname)? != 0
                         && (ci[2] >> 8) == 0
@@ -541,14 +541,14 @@ fn analyze_shared_reduce<H: PlanTailHost>(
     if sri.kind() != PT_RK_SUBQUERY || sri.flag(PT_RF_LATERAL | PT_RF_SEC_BARRIER) {
         return Ok(None);
     }
-    let setop_q = h.rte_part(srte, 1)?[0];
+    let setop_q = h.read_rte_source(srte)?[0];
     let sqi = h.query_info(setop_q)?;
     let sq_forbid =
         PT_QF_HAS_CTES | PT_QF_HAS_SORT | PT_QF_HAS_LIMIT | PT_QF_HAS_OFFSET | PT_QF_HAS_ROWMARKS;
     if (sqi.flags & PT_QF_HAS_SETOP) == 0 || (sqi.flags & sq_forbid) != 0 {
         return Ok(None);
     }
-    let top_so = h.query_part(setop_q, 1)?[3];
+    let top_so = h.read_grouping(setop_q)?[3];
     let mut ref_rtis = Vec::new();
     if !collect_union_arms(h, sqi.rtable, top_so, &mut ref_rtis)? || ref_rtis.len() < 2 {
         return Ok(None);
@@ -557,7 +557,7 @@ fn analyze_shared_reduce<H: PlanTailHost>(
     let mut fact_name = 0u64;
     let mut arms = Vec::with_capacity(ref_rtis.len());
     for &rti in &ref_rtis {
-        let arm = h.rte_part(h.rt_fetch(rti, sqi.rtable)?, 1)?[0];
+        let arm = h.read_rte_source(h.rt_fetch(rti, sqi.rtable)?)?[0];
         let aqi = h.query_info(arm)?;
         if h.is_volatile(arm)? || aqi.jointree == 0 {
             return Ok(None);
@@ -576,7 +576,7 @@ fn analyze_shared_reduce<H: PlanTailHost>(
                     return Ok(None);
                 }
                 frti = r;
-                let cname = h.rte_part(arte, 1)?[1];
+                let cname = h.read_rte_source(arte)?[1];
                 if fact_name == 0 {
                     fact_name = cname;
                 } else if h.expr_str_eq(fact_name, cname)? == 0 {
@@ -604,7 +604,7 @@ fn analyze_shared_reduce<H: PlanTailHost>(
     }
     let mut fact_cte = 0u64;
     let mut fact_cte_idx = -1i32;
-    let ctes = h.list_collect(h.query_part(q, 3)?[0])?;
+    let ctes = h.list_collect(h.read_dependencies(q)?[0])?;
     for (idx, &cte) in ctes.iter().enumerate() {
         let ci = h.read_cte(cte)?;
         if h.expr_str_eq(ci[0], fact_name)? != 0 {
@@ -715,7 +715,7 @@ fn analyze_shared_reduce<H: PlanTailHost>(
     }
     let mut fact_gcols = vec![key_attno];
     let mut dim_gcols = Vec::new();
-    let gc = h.query_part(q, 1)?[0];
+    let gc = h.read_grouping(q)?[0];
     for sgc in h.list_collect(gc)? {
         let raw = h.expr_sgc_expr(sgc, qi.target_list)?;
         let ge = h.expr_ungroup(q, raw)?;
@@ -759,7 +759,7 @@ fn analyze_shared_reduce<H: PlanTailHost>(
     let exact_float = h.ext(SR_EXT_EXACT_FLOAT, 0, 0, 0, 0, &[], &[])?[0] != 0;
     let mut ok = true;
     collect_aggs(h, &mut sr, qi.target_list, exact_float, &mut ok)?;
-    let hav = h.query_part(q, 1)?[2];
+    let hav = h.read_grouping(q)?[2];
     collect_aggs(h, &mut sr, hav, exact_float, &mut ok)?;
     if !ok || sr.aggs.is_empty() {
         return Ok(None);

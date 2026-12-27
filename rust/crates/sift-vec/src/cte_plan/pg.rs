@@ -1,21 +1,3 @@
-//! Generic safe-Rust PG AST host trait (`#![forbid(unsafe_code)]`) shared by
-//! the CTE read/left/series and lateral-inline engines.
-//!
-//! All PostgreSQL reads/calls run on the C side inside `SIFT_HOST_TRY` via one
-//! shared generic callback (`sift_cte_pg_cb` in `cte_read_left.c`), plus an
-//! optional file-local extension callback for module-specific calls.
-
-/// Generic PG AST opcodes (`sift_cte_pg_cb`).
-pub const PG_TAG: u32 = 1;
-pub const PG_LIST: u32 = 2;
-pub(crate) const PG_BMS: u32 = 3;
-pub const PG_QUERY: u32 = 4;
-pub(crate) const PG_RTE: u32 = 5;
-pub(crate) const PG_CTE: u32 = 6;
-pub const PG_FIELDS: u32 = 7;
-pub const PG_EXPR: u32 = 8;
-
-/// Node tag codes returned by `PG_TAG` (`out[0]`).
 pub(crate) const TAG_NULL: u64 = 0;
 pub const TAG_VAR: u64 = 3;
 pub const TAG_CONST: u64 = 4;
@@ -37,45 +19,67 @@ pub(crate) const RK_FUNCTION: u64 = 4;
 pub(crate) const RK_RELATION: u64 = 5;
 pub(crate) const RK_GROUP: u64 = 6;
 
-/// RTE boolean flags in `PG_RTE` (`out[0]`).
+/// Flags returned by `CteRead::rte_fields`.
 pub(crate) const RF_LATERAL: u64 = 1 << 4;
 pub(crate) const RF_HAS_SEC: u64 = 1 << 5;
 pub(crate) const RF_SELF_REF: u64 = 1 << 6;
 pub(crate) const RF_VALUES_NONEMPTY: u64 = 1 << 7;
 pub(crate) const RF_SEC_BARRIER: u64 = 1 << 8;
 
-/// Subops for `PG_EXPR`.
-pub const EX_EQUAL: i32 = 0;
-pub(crate) const EX_FOLD_SPINE: i32 = 1;
-pub const EX_ANDS_IMPLICIT: i32 = 2;
-pub(crate) const EX_PULL_VARS: i32 = 3;
-pub(crate) const EX_PULL_VARNOS: i32 = 4;
-pub(crate) const EX_RELIDS_JT: i32 = 5;
-pub(crate) const EX_GET_TLE: i32 = 6;
-pub(crate) const EX_VOLATILE: i32 = 7;
-pub(crate) const EX_REPLACES: i32 = 8;
-pub(crate) const EX_OUTER_REF: i32 = 9;
-pub const EX_MAY_RAISE: i32 = 10;
-pub(crate) const EX_CONTAIN_VAR: i32 = 11;
-pub const EX_CONTAIN_LVL0: i32 = 12;
-pub(crate) const EX_UNNULLABLE: i32 = 13;
-pub(crate) const EX_QUAL_RAISE: i32 = 14;
-pub(crate) const EX_EXPR_RAISE: i32 = 15;
-pub(crate) const EX_SORTS_RAISE: i32 = 16;
-pub(crate) const EX_CTE_RAISE: i32 = 17;
-pub(crate) const EX_FOLD_DEPTH: i32 = 18;
-pub(crate) const EX_HAS_SUBLINK: i32 = 19;
-pub(crate) const EX_NONSTRICT: i32 = 20;
-pub(crate) const EX_VARS_LVL: i32 = 21;
-pub(crate) const EX_CTE_INLINED: i32 = 22;
-
-/// Safe Rust host trait backed by `sift_cte_pg_cb` + an optional module-local callback.
+pub trait CteRead {
+    type Error;
+    fn node_info(&self, node: u64, strip: bool) -> Result<[u64; 4], Self::Error>;
+    fn len(&self, list: u64) -> Result<i32, Self::Error>;
+    fn nth(&self, list: u64, index: i32) -> Result<u64, Self::Error>;
+    fn append(&self, list: u64, node: u64) -> Result<u64, Self::Error>;
+    fn free_list(&self, list: u64) -> Result<(), Self::Error>;
+    fn bitmap_next(&self, set: u64, member: i32) -> Result<i32, Self::Error>;
+    fn bitmap_has(&self, set: u64, member: i32) -> Result<bool, Self::Error>;
+    fn bitmap_add(&self, set: u64, member: i32) -> Result<u64, Self::Error>;
+    fn bitmap_overlap(&self, a: u64, b: u64) -> Result<bool, Self::Error>;
+    fn free_bitmap(&self, set: u64) -> Result<(), Self::Error>;
+    fn query_head(&self, q: u64) -> Result<[u64; 4], Self::Error>;
+    fn query_tail(&self, q: u64) -> Result<[u64; 4], Self::Error>;
+    fn rte_fields(&self, rte: u64) -> Result<[u64; 4], Self::Error>;
+    fn cte_fields(&self, a: u64, b: u64) -> Result<[u64; 4], Self::Error>;
+    fn range_ref(&self, a: u64) -> Result<i32, Self::Error>;
+    fn from_fields(&self, a: u64) -> Result<[u64; 4], Self::Error>;
+    fn join_fields(&self, a: u64) -> Result<[u64; 4], Self::Error>;
+    fn set_fields(&self, a: u64) -> Result<[u64; 4], Self::Error>;
+    fn target_fields(&self, a: u64) -> Result<[u64; 4], Self::Error>;
+    fn var_fields(&self, a: u64) -> Result<[u64; 4], Self::Error>;
+    fn const_fields(&self, a: u64) -> Result<[u64; 4], Self::Error>;
+    fn operator_fields(&self, a: u64) -> Result<[u64; 4], Self::Error>;
+    fn null_fields(&self, a: u64) -> Result<[u64; 4], Self::Error>;
+    fn function_fields(&self, a: u64) -> Result<[u64; 4], Self::Error>;
+    fn join_alias(&self, a: u64) -> Result<[u64; 4], Self::Error>;
+    fn range_function(&self, a: u64) -> Result<u64, Self::Error>;
+    fn fold_constants(&self, node: u64, depth: i32) -> Result<[u64; 4], Self::Error>;
+    fn equal(&self, a: u64, b: u64) -> Result<bool, Self::Error>;
+    fn ands_implicit(&self, a: u64) -> Result<u64, Self::Error>;
+    fn pull_vars(&self, a: u64) -> Result<u64, Self::Error>;
+    fn pull_varnos(&self, a: u64) -> Result<u64, Self::Error>;
+    fn relids_jt(&self, a: u64) -> Result<u64, Self::Error>;
+    fn get_tle(&self, a: u64, b: u64) -> Result<u64, Self::Error>;
+    fn volatile(&self, a: u64) -> Result<bool, Self::Error>;
+    fn replaces(&self, a: u64) -> Result<bool, Self::Error>;
+    fn outer_ref(&self, a: u64) -> Result<bool, Self::Error>;
+    fn may_raise(&self, a: u64) -> Result<bool, Self::Error>;
+    fn contain_var(&self, a: u64) -> Result<bool, Self::Error>;
+    fn contain_lvl0(&self, a: u64) -> Result<bool, Self::Error>;
+    fn unnullable(&self, a: u64, b: u64) -> Result<bool, Self::Error>;
+    fn qual_raise(&self, a: u64, b: u64) -> Result<bool, Self::Error>;
+    fn expr_raise(&self, a: u64, b: u64) -> Result<bool, Self::Error>;
+    fn sorts_raise(&self, a: u64) -> Result<bool, Self::Error>;
+    fn cte_raise(&self, a: u64) -> Result<bool, Self::Error>;
+    fn has_sublink(&self, a: u64) -> Result<bool, Self::Error>;
+    fn nonstrict(&self, a: u64) -> Result<bool, Self::Error>;
+    fn vars_lvl(&self, a: u64, b: u64) -> Result<u64, Self::Error>;
+    fn cte_inlined(&self, a: u64) -> Result<bool, Self::Error>;
+}
 pub trait PgAstHost {
     type Error;
-
-    /// Calls the shared generic PG AST callback (`op in 1..=8`).
-    fn pg(&self, op: u32, a: u64, b: u64, c: i32) -> Result<[u64; 4], Self::Error>;
-
+    fn ast(&self) -> &impl CteRead<Error = Self::Error>;
     /// Calls the module-local extension callback (`op >= 100`).
     #[allow(clippy::too_many_arguments)]
     fn ext(
@@ -96,7 +100,7 @@ pub(crate) trait PgAstExt: PgAstHost {
         Ok(if n == 0 {
             TAG_NULL
         } else {
-            self.pg(PG_TAG, n, 0, 0)?[0]
+            self.ast().node_info(n, false)?[0]
         })
     }
 
@@ -104,44 +108,40 @@ pub(crate) trait PgAstExt: PgAstHost {
         if n == 0 {
             return Ok((TAG_NULL, 0));
         }
-        let r = self.pg(PG_TAG, n, 1, 0)?;
+        let r = self.ast().node_info(n, true)?;
         Ok((r[0], r[1]))
     }
 
     fn list_len(&self, l: u64) -> Result<i32, Self::Error> {
-        Ok(if l == 0 {
-            0
-        } else {
-            self.pg(PG_LIST, l, 0, -1)?[0] as i32
-        })
+        Ok(if l == 0 { 0 } else { self.ast().len(l)? })
     }
 
     fn list_nth(&self, l: u64, i: i32) -> Result<u64, Self::Error> {
-        Ok(self.pg(PG_LIST, l, 0, i)?[0])
+        self.ast().nth(l, i)
     }
 
     fn list_append(&self, l: u64, p: u64) -> Result<u64, Self::Error> {
-        Ok(self.pg(PG_LIST, l, p, -2)?[0])
+        self.ast().append(l, p)
     }
 
     fn list_free(&self, l: u64) -> Result<(), Self::Error> {
         if l != 0 {
-            let _ = self.pg(PG_LIST, l, 0, -3)?;
+            self.ast().free_list(l)?;
         }
         Ok(())
     }
 
     fn bms_has(&self, b: u64, x: i32) -> Result<bool, Self::Error> {
-        Ok(b != 0 && self.pg(PG_BMS, b, x as u64, 1)?[0] != 0)
+        Ok(b != 0 && self.ast().bitmap_has(b, x)?)
     }
 
     fn bms_overlap(&self, a: u64, b: u64) -> Result<bool, Self::Error> {
-        Ok(a != 0 && b != 0 && self.pg(PG_BMS, a, b, 3)?[0] != 0)
+        Ok(a != 0 && b != 0 && self.ast().bitmap_overlap(a, b)?)
     }
 
     fn bms_free(&self, b: u64) -> Result<(), Self::Error> {
         if b != 0 {
-            let _ = self.pg(PG_BMS, b, 0, 5)?;
+            self.ast().free_bitmap(b)?;
         }
         Ok(())
     }
@@ -150,7 +150,7 @@ pub(crate) trait PgAstExt: PgAstHost {
         if q == 0 {
             Ok([0; 4])
         } else {
-            self.pg(PG_QUERY, q, 0, 0)
+            self.ast().query_head(q)
         }
     }
 
@@ -158,7 +158,7 @@ pub(crate) trait PgAstExt: PgAstHost {
         if q == 0 {
             Ok([0; 4])
         } else {
-            self.pg(PG_QUERY, q, 0, 1)
+            self.ast().query_tail(q)
         }
     }
 
@@ -172,23 +172,15 @@ pub(crate) trait PgAstExt: PgAstHost {
             return Ok(None);
         }
         let rte = self.list_nth(rt, rti - 1)?;
-        Ok(Some(self.pg(PG_RTE, rte, 0, 0)?))
-    }
-
-    fn expr_bool(&self, sub: i32, a: u64, b: u64) -> Result<bool, Self::Error> {
-        Ok(self.pg(PG_EXPR, a, b, sub)?[0] != 0)
-    }
-
-    fn expr_u64(&self, sub: i32, a: u64, b: u64) -> Result<u64, Self::Error> {
-        Ok(self.pg(PG_EXPR, a, b, sub)?[0])
+        Ok(Some(self.ast().rte_fields(rte)?))
     }
 
     fn cte_inlined(&self, cte: u64) -> Result<bool, Self::Error> {
-        self.expr_bool(EX_CTE_INLINED, cte, 0)
+        self.ast().cte_inlined(cte)
     }
 
     fn fold_spine(&self, n: u64) -> Result<Option<u64>, Self::Error> {
-        let r = self.pg(PG_EXPR, n, 0, EX_FOLD_SPINE)?;
+        let r = self.ast().fold_constants(n, 0)?;
         Ok((r[0] != 0).then_some(r[1]))
     }
 }

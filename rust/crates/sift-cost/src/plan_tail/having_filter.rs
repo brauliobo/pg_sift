@@ -294,7 +294,7 @@ fn push_having_filter<H: PlanTailHost>(h: &H, q: u64) -> Result<bool, H::Error> 
     if (qi.flags & need) != need || (qi.flags & forbid) != 0 || qi.jointree == 0 {
         return Ok(false);
     }
-    let hav = h.query_part(q, 1)?[2];
+    let hav = h.read_grouping(q)?[2];
     if !query_quiet_for_filter_push(h, q, &qi, hav)? {
         return Ok(false);
     }

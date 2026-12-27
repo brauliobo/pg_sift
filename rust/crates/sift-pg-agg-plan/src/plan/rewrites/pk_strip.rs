@@ -33,12 +33,11 @@ use crate::plan::bridge::pg::run_pg;
 use crate::plan::bridge::pg::tag_of;
 use crate::plan::bridge::pt::PlanRestHost;
 use crate::plan::bridge::rewrite::p2u;
-use crate::plan::bridge::rewrite::u2p;
 use crate::plan::consts::QTW_EXAMINE_RTES_BEFORE;
 use crate::plan::cte::tree::{WalkCtrl, walk_tag_and_scopes};
 use crate::plan::host::client::read;
-use crate::plan::host::rewrite::node_get;
-use crate::plan::host::rewrite::node_set::node_set;
+use crate::plan::host::rewrite as nodes;
+use crate::plan::host::rewrite::set;
 use crate::plan::host::rewrite::throwing::pg_try;
 
 impl<'a> QueryLevel<'a> {
@@ -84,7 +83,7 @@ fn col_use_walk(
             if varno >= 1 && (varno as i32) <= list_len(rt) {
                 let jr = rt_fetch(varno, rt)?;
                 if read::rte_kind(jr) == 3 {
-                    let jvars = node_get(2, jr, 2)[0];
+                    let jvars = nodes::rte_join(jr)[0];
                     if vatt <= 0 || i32::from(vatt) > list_len(jvars) {
                         *ok = false;
                         return Ok(true);
@@ -137,12 +136,12 @@ fn replace_var_mut(
         let vatt = read::var_attno(nd) as i16;
         if lvl == d && varno == e_rti && vatt == e_att {
             let r = copy_object(rep)?;
-            node_set(19, r, 3, d as u64, read::var_location(nd));
+            set::var_level(r, d as u64, read::var_location(nd));
             return Ok(Some(r));
         }
         if lvl == d && collapsed_jrti != 0 && varno == collapsed_jrti && vatt > 0 {
             let jr = rt_fetch(collapsed_jrti, read::query_rtable(top_q))?;
-            let jvars = node_get(2, jr, 2)[0];
+            let jvars = nodes::rte_join(jr)[0];
             let r = copy_object(list_nth(jvars, i32::from(vatt) - 1)?)?;
             let _ = pg_try(47, &[r, d as i64 as u64, 0, 0, 0])?;
             let mut sub_d = d;
@@ -336,8 +335,8 @@ fn pk_ext_dispatch(
                 let scope = QueryLevel::new(a, None);
                 let mut attno = 0i16;
                 let mut ok = true;
-                let gep = group_exprs_ptr(a)?;
-                let ge = if gep != 0 { *u2p::<u64>(gep) } else { 0 };
+                let gep = group_exprs_ptr(a as *const sift_pg_sys::Query);
+                let ge = if !gep.is_null() { *gep as u64 } else { 0 };
                 if ge != 0 && col_use_walk(ge, &scope, b as u32, &mut attno, &mut ok)? {
                     ok = false;
                 } else {
@@ -351,7 +350,7 @@ fn pk_ext_dispatch(
                 out[1] = u64::from(attno as u16);
             }
             401 => {
-                let r0 = node_get(2, a, 0);
+                let r0 = nodes::rte(a);
                 let ts_null = ((r0[0] >> 20) & 1) == 0;
                 let rk = ((r0[0] >> 8) & 0xFF) as u8;
                 let inh = ((r0[0] >> 16) & 1) != 0;
@@ -374,7 +373,7 @@ fn pk_ext_dispatch(
                 out[1] = u64::from(relid);
             }
             402 => {
-                let eo = node_get(14, a, 0);
+                let eo = nodes::operator(a);
                 let l = list_nth(eo[3], 0)?;
                 let r = list_nth(eo[3], 1)?;
                 let strict = pg_try(70, &[eo[0]])?[1] != 0;
@@ -423,37 +422,28 @@ fn pk_ext_dispatch(
                 for i in 0..c as usize {
                     nq = lappend(nq, in_u64[nb + i])?;
                 }
-                node_set(21, a, 1, nl, 0);
-                node_set(
-                    21,
-                    a,
-                    0,
-                    if nq != 0 { make_ands_explicit(nq)? } else { 0 },
-                    0,
-                );
+                set::from_items(a, nl);
+                set::from_quals(a, if nq != 0 { make_ands_explicit(nq)? } else { 0 });
             }
             406 => {
                 if c == 0 {
-                    node_set(21, a, 3, b, in_u64[0]);
+                    set::join_args(a, b, in_u64[0]);
                 } else if c == 1 {
                     let mut rem = 0u64;
                     for &x in in_u64 {
                         rem = lappend(rem, x)?;
                     }
-                    node_set(
-                        21,
+                    set::join_quals(
                         a,
-                        2,
                         if rem != 0 {
                             make_ands_explicit(rem)?
                         } else {
                             0
                         },
-                        0,
                     );
                 } else {
-                    let rarg = node_get(23, a, 0)[2];
-                    node_set(21, a, 3, b, rarg);
+                    let rarg = read::join_right(a);
+                    set::join_args(a, b, rarg);
                 }
             }
             407 => {
@@ -463,7 +453,7 @@ fn pk_ext_dispatch(
                     in_u64[2] as u32,
                     in_u64[3],
                 );
-                node_set(1, a, 10, b, 0);
+                set::jointree(a, b);
                 let flags = QTW_DONT_COPY_QUERY | QTW_IGNORE_JOINALIASES;
                 let mut depth = 0i32;
                 let mut kids = query_kids(a, true, flags)?;
@@ -473,38 +463,38 @@ fn pk_ext_dispatch(
                 let _ = query_replace_kids(a, kids.remaining(), flags)?;
                 for &rte in crate::plan::cte::leaf::p_list_slice(read::query_rtable(a)) {
                     if read::rte_kind(rte) == 3 {
-                        let jv = node_get(2, rte, 2)[0];
+                        let jv = nodes::rte_join(rte)[0];
                         if jv != 0 {
                             let njv = replace_var_mut(jv, a, e_rti, cjrti, e_att, av, &mut depth)?;
-                            node_set(15, rte, 12, njv, u64::MAX);
+                            set::join_alias_vars(rte, njv, u64::MAX);
                         }
                     }
                 }
-                let gep = group_exprs_ptr(a)?;
-                if gep != 0 {
-                    let ge = *u2p::<u64>(gep);
+                let gep = group_exprs_ptr(a as *const sift_pg_sys::Query);
+                if !gep.is_null() {
+                    let ge = *gep as u64;
                     if ge != 0 {
                         let nge = replace_var_mut(ge, a, e_rti, cjrti, e_att, av, &mut depth)?;
-                        *u2p::<u64>(gep) = nge;
+                        *gep = nge as *mut sift_pg_sys::List;
                     }
                 }
                 if c != 0 {
                     let nt = make_null_test(copy_object(av)?, true, -1)?;
-                    let jt = node_get(1, a, 0)[2];
-                    let q0 = node_get(24, jt, 0)[1];
+                    let jt = read::query_jointree(a);
+                    let q0 = read::from_quals(jt);
                     let nq = make_ands_explicit(lappend(make_ands_implicit(q0)?, nt)?)?;
-                    node_set(1, a, 0, nq, 0);
+                    set::query_quals(a, nq);
                 }
             }
             408 => {
-                let name = node_get(30, b, 0)[0];
+                let name = nodes::cte(b)[0];
                 let (mut read, mut all) = (0u64, false);
                 cte_read_query(a, name, None, &mut read, &mut all)?;
                 out[0] = u64::from(all);
                 out[1] = read;
             }
             409 => {
-                let ct = node_get(30, a, 0);
+                let ct = nodes::cte(a);
                 let mat = ct[2] & 0xFF;
                 let rec = ((ct[2] >> 8) & 1) != 0;
                 let rc = ct[3] as i64 as i32;
@@ -524,7 +514,7 @@ fn pk_ext_dispatch(
                     out[0] = u64::from(pg_try(55, &[expr, 6, 0])?[0] == 0);
                 } else {
                     let (et, etm, ec) = expr_type_mod_coll(expr)?;
-                    node_set(22, a, 0, make_null_const(et, etm, ec)?, 0);
+                    set::target_expr(a, make_null_const(et, etm, ec)?);
                 }
             }
             _ => {}
@@ -534,7 +524,7 @@ fn pk_ext_dispatch(
 }
 
 pub unsafe extern "C" fn sift_agg_pk_strip(q: *mut c_void) -> bool {
-    if q.is_null() || (node_get(1, p2u(q), 0)[0] & 1) == 0 {
+    if q.is_null() || (nodes::query(p2u(q))[0] & 1) == 0 {
         return false;
     }
     // SAFETY: zero live Drop locals across `run_pg`.

@@ -307,7 +307,7 @@ pub(crate) fn apply_shared_reduce<H: PlanTailHost>(
     let qi = h.query_info(sr.q)?;
     for rte in h.list_collect(qi.rtable)? {
         if h.rte_info(rte)?.kind() == PT_RK_GROUP {
-            let ge = h.rte_part(rte, 2)?[2];
+            let ge = h.read_rte_join(rte)?[2];
             let nge = rewrite_outer_expr(h, sr, ge)?;
             h.set_rte_groupexprs(rte, nge)?;
         }
@@ -317,7 +317,7 @@ pub(crate) fn apply_shared_reduce<H: PlanTailHost>(
         let ne = rewrite_outer_expr(h, sr, e)?;
         h.set_tle_expr(te, ne, 0)?;
     }
-    let hav = h.query_part(sr.q, 1)?[2];
+    let hav = h.read_grouping(sr.q)?[2];
     let nhav = rewrite_outer_expr(h, sr, hav)?;
     h.set_q_having(sr.q, nhav)?;
     Ok(true)

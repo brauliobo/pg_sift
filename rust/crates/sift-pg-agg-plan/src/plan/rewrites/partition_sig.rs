@@ -6,7 +6,7 @@ use crate::plan::bridge::rewrite::{p2u, u2p};
 use crate::plan::host::client::fd_get;
 use crate::plan::host::fields::{FD_SIFTSCOPEOPS_NSCOPES, FD_SIFTSCOPEOPS_READABLE};
 use crate::plan::host::invoke;
-use crate::plan::host::rewrite::node_get;
+use crate::plan::host::rewrite as nodes;
 use core::ffi::{CStr, c_char, c_void};
 use core::mem::MaybeUninit;
 use sift_host::SiftError;
@@ -30,17 +30,17 @@ pub fn build_source_sig_rs(p: &CAggPlan, rel: u64) -> Result<Vec<u8>, SiftError>
         if p.sch.leaves.is_null() {
             return Ok(Vec::new());
         }
-        let sch_info = node_get(54, p2u(p.sch.leaves), 2);
+        let sch_info = nodes::schema(p2u(p.sch.leaves));
         let ncols = sch_info[0] as usize;
         let connected = sch_info[1] != 0;
-        let d0 = node_get(53, rel, 0);
+        let d0 = nodes::table(rel);
         let natts = d0[0] as i32;
         let has_gen = d0[1] != 0;
         if connected || (p.is_table && has_gen) {
             return Ok(Vec::new());
         }
         let sc = if !p.ops.is_null() {
-            node_get(54, p2u(p.ops), 0)[3]
+            nodes::store_ops(p.ops.cast())[3]
         } else {
             0
         };
@@ -50,8 +50,8 @@ pub fn build_source_sig_rs(p: &CAggPlan, rel: u64) -> Result<Vec<u8>, SiftError>
         s.extend_from_slice(&natts.to_le_bytes());
         if !p.index.is_null() {
             let ix = p2u(p.index);
-            let i0 = node_get(50, ix, 0);
-            let i1 = node_get(50, ix, 1);
+            let i0 = nodes::index(ix as *const _);
+            let i1 = nodes::index_columns(ix as *const _);
             let ncolumns = (i0[1] & 0xFFFF) as i32;
             let nkeycolumns = ((i0[1] >> 16) & 0xFFFF) as i32;
             let pred_ok = ((i0[1] >> 32) & 1) as i32;
@@ -85,12 +85,12 @@ pub fn build_source_sig_rs(p: &CAggPlan, rel: u64) -> Result<Vec<u8>, SiftError>
             }
         }
         for i in 0..natts {
-            let a = node_get(53, rel, (i + 1) as u64)[0];
+            let a = nodes::attribute(rel, (i + 1) as u64);
             s.extend_from_slice(&a.to_le_bytes());
         }
         s.extend_from_slice(&cschema_serialize_vec(p.sch.leaves.cast()));
         let sc_read = sc != 0 && {
-            let rfn = node_get(54, p2u(p.ops), 0)[3];
+            let rfn = nodes::store_ops(p.ops.cast())[3];
             let readable_fn: *mut c_void = u2p(fd_get(u2p(rfn), FD_SIFTSCOPEOPS_READABLE));
             !readable_fn.is_null() && invoke::bool_ptr(readable_fn, rel)? != 0
         };
@@ -119,7 +119,7 @@ pub fn build_source_sig_rs(p: &CAggPlan, rel: u64) -> Result<Vec<u8>, SiftError>
         }
         if fl[5] != 0 {
             let n = if !p.colrel.is_null() {
-                node_get(54, p2u(p.colrel), 3)[1] as i32
+                nodes::column_relation(p2u(p.colrel))[1] as i32
             } else {
                 p.sch.natts
             };

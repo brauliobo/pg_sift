@@ -237,7 +237,7 @@ fn rte_filtered<H: PlanTailHost>(
     depth: i32,
 ) -> Result<bool, H::Error> {
     let ri = h.rte_info(rte)?;
-    let rp = h.rte_part(rte, 1)?;
+    let rp = h.read_rte_source(rte)?;
     if ri.kind() == PT_RK_SUBQUERY {
         return key_filtered(h, ctes, rp[0], level + 1, col, want, depth);
     }
@@ -381,7 +381,7 @@ fn lineage_walk<H: PlanTailHost>(
             Ok(())
         }
         PT_TAG_QUERY => {
-            let q_ctes = h.list_collect(h.query_part(node, 3)?[0])?;
+            let q_ctes = h.list_collect(h.read_dependencies(node)?[0])?;
             let (inner_ctes, inner_level): (&[u64], i32) = if !q_ctes.is_empty() {
                 for (i, &cte) in q_ctes.iter().enumerate() {
                     if i > 0 {

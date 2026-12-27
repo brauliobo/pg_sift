@@ -529,7 +529,7 @@ fn normalize_or_query<H: PlanTailHost>(h: &H, q: u64) -> Result<(), H::Error> {
     }
     h.check_interrupts()?;
     let qi = h.query_info(q)?;
-    let ctes = h.query_part(q, 3)?[0];
+    let ctes = h.read_dependencies(q)?[0];
     for cte in h.list_collect(ctes)? {
         let cq = h.read_cte(cte)?[1];
         if cq != 0 && h.tag(cq)? == PT_TAG_QUERY {
@@ -538,7 +538,7 @@ fn normalize_or_query<H: PlanTailHost>(h: &H, q: u64) -> Result<(), H::Error> {
     }
     for rte in h.list_collect(qi.rtable)? {
         if h.rte_info(rte)?.kind() == PT_RK_SUBQUERY {
-            let sq = h.rte_part(rte, 1)?[0];
+            let sq = h.read_rte_source(rte)?[0];
             if sq != 0 {
                 normalize_or_query(h, sq)?;
             }
@@ -547,7 +547,7 @@ fn normalize_or_query<H: PlanTailHost>(h: &H, q: u64) -> Result<(), H::Error> {
     if qi.jointree != 0 {
         let _ = normalize_or_node(h, qi.jointree)?;
     }
-    let hav = h.query_part(q, 1)?[2];
+    let hav = h.read_grouping(q)?[2];
     let nhav = normalize_or_node(h, hav)?;
     if nhav != hav {
         h.set_q_having(q, nhav)?;

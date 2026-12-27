@@ -1,7 +1,7 @@
 //! Safe-Rust costing, pricing, path selection, fallback, detach/reattach, and
 //! path-building orchestration for `src/agg/scope/path.c`.
 
-use crate::cte_plan::pg::PgAstHost;
+use crate::scope_plan::ScopeHost;
 
 use crate::scope_plan::ST_CUSTOMPATH;
 use crate::scope_plan::ST_GATHERPATH;
@@ -203,8 +203,8 @@ pub fn candidate_cost_total(read_total: f64, pages: f64, has_key_rows: bool, key
     read_total + tie
 }
 
-/// Computes `sift_agg_scope_take_child` via [`PgAstHost`].
-pub fn run_take_child<H: PgAstHost>(h: &H, out_rel: u64, limit: f64) -> Result<u64, H::Error> {
+/// Computes `sift_agg_scope_take_child` via [`ScopeHost`].
+pub fn run_take_child<H: ScopeHost>(h: &H, out_rel: u64, limit: f64) -> Result<u64, H::Error> {
     let plist = h.ext0(PA_PATH_INFO, out_rel, 0, 0)?[0];
     let n = h.slist_len(plist)?;
     let mut best = 0u64;
@@ -232,7 +232,7 @@ pub fn run_take_child<H: PgAstHost>(h: &H, out_rel: u64, limit: f64) -> Result<u
 }
 
 /// Matches `scope_sift_fallback` in `src/agg/scope/path.c`.
-pub(crate) fn run_scope_sift_fallback<H: PgAstHost>(
+pub(crate) fn run_scope_sift_fallback<H: ScopeHost>(
     h: &H,
     out_rel: u64,
     scope_cp: u64,
@@ -271,7 +271,7 @@ pub(crate) fn run_scope_sift_fallback<H: PgAstHost>(
 }
 
 /// Matches `sift_agg_scope_out_has_summary_path`.
-pub fn run_out_has_summary_path<H: PgAstHost>(h: &H, out_rel: u64) -> Result<bool, H::Error> {
+pub fn run_out_has_summary_path<H: ScopeHost>(h: &H, out_rel: u64) -> Result<bool, H::Error> {
     if out_rel == 0 {
         return Ok(false);
     }
@@ -299,7 +299,7 @@ pub fn run_out_has_summary_path<H: PgAstHost>(h: &H, out_rel: u64) -> Result<boo
 }
 
 /// Matches `sift_agg_scope_detach_summary_paths`.
-pub fn run_detach_summary_paths<H: PgAstHost>(h: &H, out_rel: u64) -> Result<(u64, u64), H::Error> {
+pub fn run_detach_summary_paths<H: ScopeHost>(h: &H, out_rel: u64) -> Result<(u64, u64), H::Error> {
     let st = h.ext0(PA_DETACH_STATE, out_rel, 0, 1)?;
     let prev_skip = st[0];
     let normal = f64::from_bits(st[1]);
@@ -333,7 +333,7 @@ pub fn run_detach_summary_paths<H: PgAstHost>(h: &H, out_rel: u64) -> Result<(u6
 }
 
 /// Matches `sift_agg_scope_reattach_summary_paths`.
-pub fn run_reattach_summary_paths<H: PgAstHost>(
+pub fn run_reattach_summary_paths<H: ScopeHost>(
     h: &H,
     root: u64,
     out_rel: u64,
@@ -359,7 +359,7 @@ pub fn run_reattach_summary_paths<H: PgAstHost>(
 }
 
 /// Matches `pathkey_is_month_asc` over a `PathKey`'s equivalence members.
-pub fn run_pathkey_is_month_asc<H: PgAstHost>(
+pub fn run_pathkey_is_month_asc<H: ScopeHost>(
     h: &H,
     month_expr: u64,
     ec_members: u64,

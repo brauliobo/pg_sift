@@ -8,15 +8,7 @@ use crate::cte_plan::JOIN_KIND_RIGHT;
 use crate::cte_plan::left_engine::run_left_nonempty_walk;
 use crate::cte_plan::left_engine::run_left_spine_ok;
 use crate::cte_plan::left_spine::SPINE_PROOF_NONEMPTY;
-use crate::cte_plan::pg::EX_FOLD_DEPTH;
-use crate::cte_plan::pg::EX_REPLACES;
-use crate::cte_plan::pg::EX_VOLATILE;
-use crate::cte_plan::pg::PG_CTE;
-use crate::cte_plan::pg::PG_EXPR;
-use crate::cte_plan::pg::PG_FIELDS;
-use crate::cte_plan::pg::PG_RTE;
 use crate::cte_plan::pg::PgAstExt;
-use crate::cte_plan::pg::PgAstHost;
 use crate::cte_plan::pg::RF_HAS_SEC;
 use crate::cte_plan::pg::RF_LATERAL;
 use crate::cte_plan::pg::RF_SELF_REF;
@@ -27,6 +19,7 @@ use crate::cte_plan::pg::TAG_CONST;
 use crate::cte_plan::pg::TAG_FROM;
 use crate::cte_plan::pg::TAG_JOIN;
 use crate::cte_plan::pg::TAG_REF;
+use crate::cte_plan::pg::{CteRead, PgAstHost};
 use crate::cte_plan::read_engine::REXT_CHILD_COLS;
 use crate::cte_plan::read_engine::REXT_FOLDED_Q;
 use crate::cte_plan::read_engine::REXT_HAS_LHS_VAR;
@@ -44,12 +37,12 @@ use crate::cte_plan::read_walk_from::lateral_rarg_subquery_step;
 use crate::cte_plan::read_walk_from::post_srf_reader_shape_ok;
 
 fn is_const_true_or_null<H: PgAstHost>(h: &mut H, n: u64) -> Result<bool, H::Error> {
-    Ok(n == 0 || (h.tag(n)? == TAG_CONST && h.pg(PG_FIELDS, n, 0, 6)?[3] != 0))
+    Ok(n == 0 || (h.tag(n)? == TAG_CONST && h.ast().const_fields(n)?[3] != 0))
 }
 
 impl ReadEngine {
     pub(crate) fn cte_target<H: PgAstHost>(&self, h: &mut H, rte: u64) -> Result<u64, H::Error> {
-        let ri = h.pg(PG_RTE, rte, 0, 0)?;
+        let ri = h.ast().rte_fields(rte)?;
         if (ri[0] & 0xF) != RK_CTE || (ri[0] & RF_SELF_REF) != 0 {
             return Ok(0);
         }
@@ -62,7 +55,7 @@ impl ReadEngine {
         let n = h.list_len(ctes)?;
         for i in 0..n {
             let cte = h.list_nth(ctes, i)?;
-            if (h.pg(PG_CTE, cte, rte, 0)?[0] & 8) != 0 {
+            if (h.ast().cte_fields(cte, rte)?[0] & 8) != 0 {
                 return Ok(cte);
             }
         }
@@ -81,7 +74,7 @@ impl ReadEngine {
         }
         let t = h.tag(n)?;
         if t == TAG_JOIN {
-            let jf = h.pg(PG_FIELDS, n, 0, 2)?;
+            let jf = h.ast().join_fields(n)?;
             return Ok(
                 jf[0] as u32 == JOIN_KIND_LEFT && self.lateral_nonempty_rarg(h, q, larg, jf[1])?
             );
@@ -93,7 +86,7 @@ impl ReadEngine {
         if lhs == 0 {
             return Ok(false);
         }
-        let rti = h.pg(PG_FIELDS, n, 0, 0)?[0] as i32;
+        let rti = h.ast().range_ref(n)?;
         let Some(mut ri) = h.rt_fetch(q, rti)? else {
             return Ok(false);
         };
@@ -103,7 +96,7 @@ impl ReadEngine {
                 if (depth == 0 && (rf & RF_LATERAL) == 0) || (rf & RF_HAS_SEC) != 0 {
                     return Ok(false);
                 }
-                let fr = h.pg(PG_EXPR, ri[1], depth as u64, EX_FOLD_DEPTH)?;
+                let fr = h.ast().fold_constants(ri[1], depth)?;
                 if fr[0] == 0 {
                     return Ok(false);
                 }
@@ -123,19 +116,19 @@ impl ReadEngine {
             }
             let sqi = h.qinfo(sub)?;
             let sjt_q = if sqi[2] != 0 {
-                h.pg(PG_FIELDS, sqi[2], 0, 1)?[1]
+                h.ast().from_fields(sqi[2])?[1]
             } else {
                 0
             };
-            let vol = h.expr_bool(EX_VOLATILE, sub, 0)?;
+            let vol = h.ast().volatile(sub)?;
             let sq_ok =
                 sqi[2] != 0 && h.ext(REXT_SUB_QUALS_OK, sjt_q, 0, 0, &[], &[], &mut [])?[0] != 0;
             let step = lateral_rarg_subquery_step(depth, sqi[0], vol, sq_ok);
             if step != 2 {
                 return Ok(step == 1);
             }
-            let fl = h.pg(PG_FIELDS, sqi[2], 0, 1)?[0];
-            let irti = h.pg(PG_FIELDS, h.list_nth(fl, 0)?, 0, 0)?[0] as i32;
+            let fl = h.ast().from_fields(sqi[2])?[0];
+            let irti = h.ast().range_ref(h.list_nth(fl, 0)?)?;
             let Some(next_ri) = h.rt_fetch(sub, irti)? else {
                 return Ok(false);
             };
@@ -160,18 +153,18 @@ impl ReadEngine {
         }
         let t = h.tag(n)?;
         if t == TAG_REF {
-            let rti = h.pg(PG_FIELDS, n, 0, 0)?[0] as usize;
+            let rti = h.ast().range_ref(n)? as usize;
             if rti >= 1 && rti < rt_flags.len() {
                 rt_flags[rti] = flags;
             }
         } else if t == TAG_FROM {
-            let ff = h.pg(PG_FIELDS, n, 0, 1)?;
+            let ff = h.ast().from_fields(n)?;
             if ff[1] == 0 && h.list_len(ff[0])? == 1 {
                 let c0 = h.list_nth(ff[0], 0)?;
                 self.walk_from_props(h, q, c0, flags, rt_flags)?;
             }
         } else if t == TAG_JOIN {
-            let jf = h.pg(PG_FIELDS, n, 0, 2)?;
+            let jf = h.ast().join_fields(n)?;
             let jk = jf[0] as u32;
             let (larg, rarg, quals) = (jf[1], jf[2], jf[3]);
             match jk {
@@ -230,14 +223,14 @@ impl ReadEngine {
         let fi = h.qinfo(f)?;
         let bi = h.qinfo(self.body)?;
         let f_fl = if fi[2] != 0 {
-            h.pg(PG_FIELDS, fi[2], 0, 1)?[0]
+            h.ast().from_fields(fi[2])?[0]
         } else {
             0
         };
         let from_rti = if h.list_len(f_fl)? == 1 {
             let f0 = h.list_nth(f_fl, 0)?;
             if h.tag(f0)? == TAG_REF {
-                h.pg(PG_FIELDS, f0, 0, 0)?[0] as i32
+                h.ast().range_ref(f0)?
             } else {
                 0
             }
@@ -245,7 +238,7 @@ impl ReadEngine {
             0
         };
         let f_hav = h.qinfo2(f)?[2];
-        let hav_rep = f_hav != 0 && h.expr_bool(EX_REPLACES, f_hav, 0)?;
+        let hav_rep = f_hav != 0 && h.ast().replaces(f_hav)?;
         if !post_srf_reader_shape_ok(
             whole,
             self.sess.rest_raises,

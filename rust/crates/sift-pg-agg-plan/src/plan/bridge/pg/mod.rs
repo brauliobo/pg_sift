@@ -3,7 +3,7 @@ pub(crate) mod planner;
 pub(crate) mod planner_reads;
 use crate::plan::bridge::rewrite::{p2u, u2p};
 use crate::plan::cte::leaf::{p_list_len, p_list_nth, p_list_nth_int, p_list_nth_oid};
-use crate::plan::host::rewrite::node_set::node_set;
+use crate::plan::host::rewrite::set;
 use crate::plan::host::rewrite::throwing::pg_try;
 use crate::plan::host::{client as ap_host, pg};
 use core::ffi::CStr;
@@ -273,7 +273,7 @@ pub fn tlist_add(tlist: &mut u64, expr: u64, name: u64, junk: bool) -> Result<u6
 #[inline]
 pub fn make_rtr(rti: u32) -> Result<u64, SiftError> {
     let r = pg::make_or_copy(3, core::ptr::null_mut())? as u64;
-    node_set(21, r, 5, u64::from(rti), 0);
+    set::range_index(r, u64::from(rti));
     Ok(r)
 }
 #[inline]
@@ -328,8 +328,8 @@ pub fn make_int8_const(val: i64) -> Result<u64, SiftError> {
 #[inline]
 pub fn make_null_test(arg: u64, is_not_null: bool, loc: i32) -> Result<u64, SiftError> {
     let nt = pg::make_or_copy(9, core::ptr::null_mut())? as u64;
-    node_set(22, nt, 8, arg, 0);
-    node_set(22, nt, 25, u64::from(is_not_null), loc as i64 as u64);
+    set::null_arg(nt, arg);
+    set::null_test(nt, u64::from(is_not_null), loc as i64 as u64);
     Ok(nt)
 }
 #[inline]
@@ -402,30 +402,26 @@ pub fn make_case_when_node(
 ) -> Result<u64, SiftError> {
     let w = pg::make_or_copy(12, core::ptr::null_mut())? as u64;
     let ce = pg::make_or_copy(11, core::ptr::null_mut())? as u64;
-    node_set(22, w, 4, cond, then_e);
-    node_set(22, w, 24, (-1i64) as u64, 0);
-    node_set(
-        22,
+    set::when_results(w, cond, then_e);
+    set::when_location(w, (-1i64) as u64);
+    set::case_type(
         ce,
-        22,
         u64::from(typ),
         u64::from(coll) | (((-1i32) as u32 as u64) << 32),
     );
-    node_set(22, ce, 23, list_make1(w)?, 0);
-    node_set(22, ce, 3, 0, else_e);
+    set::case_args(ce, list_make1(w)?);
+    set::case_results(ce, 0, else_e);
     Ok(ce)
 }
 #[inline]
 pub fn make_sgc_node(sref: u32, ops: [u64; 4]) -> Result<u64, SiftError> {
     let sgc = pg::make_or_copy(7, core::ptr::null_mut())? as u64;
-    node_set(
-        22,
+    set::sort_operators(
         sgc,
-        13,
         u64::from(sref),
         (ops[1] & 0xFFFF_FFFF) | (ops[0] << 32),
     );
-    node_set(22, sgc, 14, ops[2], 0);
+    set::hashable(sgc, ops[2]);
     Ok(sgc)
 }
 #[inline]
@@ -449,21 +445,19 @@ pub fn make_named_binop(
         ],
     )?[0] as u32;
     let op = make_opclause(opno, ret, l, r, 0)?;
-    node_set(22, op, 6, pg_try(70, &[u64::from(opno)])?[0], 0);
+    set::operator_function(op, pg_try(70, &[u64::from(opno)])?[0]);
     Ok(op)
 }
 #[inline]
 pub fn make_saop_node(opno: u32, coll: u32, lhs: u64, rhs: u64) -> Result<u64, SiftError> {
     let saop = pg::make_or_copy(18, core::ptr::null_mut())? as u64;
     let opf = pg_try(70, &[u64::from(opno)])?[0] as u32;
-    node_set(
-        22,
+    set::array_operator(
         saop,
-        30,
         u64::from(opno),
         u64::from(opf) | (u64::from(coll) << 32),
     );
-    node_set(22, saop, 9, list_make2(lhs, rhs)?, 0);
+    set::array_args(saop, list_make2(lhs, rhs)?);
     Ok(saop)
 }
 pub fn vec_to_list(v: &[u64]) -> Result<u64, SiftError> {

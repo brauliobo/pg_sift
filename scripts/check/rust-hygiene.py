@@ -15,6 +15,7 @@
      matching a `#[unsafe(no_mangle)]` / `#[export_name]` export in `sift-ffi`.
   7. naming: reject arbitrary numeric/part/letter/ext/aux/misc/util/common/rs
      filename suffixes and parent-directory prefix duplication (`dir/dir_*.rs`).
+  8. Reject growth in pointer encodings and retired planner dispatch functions.
 
   scripts/check/rust-hygiene.py                    the gate
   scripts/check/rust-hygiene.py --update-baseline  lower baseline rows (never raises)
@@ -36,6 +37,9 @@ import time
 LOC_LIMIT, WINDOW, MIN_LINES, FUNC_MIN = 1000, 55, 10, 45
 MAX_PERIOD, PERIODIC = WINDOW // 2, 0.8
 BASELINE = "scripts/check/rust-clones.baseline"
+RETIRED_DISPATCHERS = {"node_set", "node_get", "node_get_rest", "pg_cb_rs", "get_planner_path", "get_query_rte"}
+POINTER_BASELINE = "scripts/check/rust-pointer-casts.baseline"
+POINTER_VERSION = "# rust pointer casts baseline v1"
 BASELINE_VERSION = "# rust clones baseline v1"
 ALLOWED_UNSAFE_CRATES = frozenset({"sift-ffi", "sift-pg-runtime", "sift-pg-agg-exec", "sift-pg-agg-plan", "sift-pg-agg-abi", "sift-pg-sys", "sift-pg-base", "sift-pg-bm25", "sift-pg-col", "sift-pg-core", "sift-pg-table", "sift-pg-f1", "sift-pg-f2-storage", "sift-pg-f2-scope", "sift-pg-f2-agg", "sift-simd", "sift-shm"})
 FFI_CRATE = "rust/crates/sift-ffi/"
@@ -86,6 +90,7 @@ class Source:
         self.local_consts, self.local_repr_c_structs = [], []
         self.ffi_exports, self.extern_c_imports = set(), []
         self.c_functions = set()
+        self.retired_readers = []
         is_abi = path.startswith("rust/crates/sift-abi/src/")
         is_ffi = path.startswith(tuple(f"rust/crates/sift-{c}/src/" for c in ("ffi", "pg-agg-exec", "pg-sys", "pg-base", "pg-bm25", "pg-col", "pg-core", "pg-table", "pg-f1", "pg-f2-storage", "pg-f2-scope", "pg-f2-agg")))
         tok_attrs = {}
@@ -195,6 +200,8 @@ class Source:
                 name = words[i + 1]
                 if words[i - 2:i] == ["extern", '"C"']:
                     self.c_functions.add(name)
+                if name in RETIRED_DISPATCHERS:
+                    self.retired_readers.append((lines[i + 1], name))
                 if extern_c_depth is not None and depth == extern_c_depth:
                     self.extern_c_imports.append((lines[i + 1], name))
                 elif is_ffi and (no_mangle or export_name is not None):
@@ -394,9 +401,9 @@ def report(clones, out, top=60):
     out.write_text("# Rust clone families by lines saved\n\n" + "\n".join(rows) + "\n", encoding="utf-8")
 
 
-def read_baseline(path):
+def read_baseline(path, version=BASELINE_VERSION):
     lines = path.read_text(encoding="utf-8").splitlines()
-    if lines[:1] != [BASELINE_VERSION] or lines[1:] != sorted(set(lines[1:])):
+    if lines[:1] != [version] or lines[1:] != sorted(set(lines[1:])):
         raise ValueError(f"{path}: expected a version 1 baseline with sorted, unique rows")
     rows = {}
     for row in lines[1:]:
@@ -405,6 +412,36 @@ def read_baseline(path):
             raise ValueError(f"{path}: invalid row {row!r}: PATH<tab>LINES, LINES over 0")
         rows[fields[0]] = int(fields[1])
     return rows
+
+
+def pointer_casts(src):
+    words = src.words
+    for i, word in enumerate(words):
+        if word in ("p2u", "u2p") or (word == "as" and words[i+1:i+4] == ["usize", "as", "u64"]):
+            yield src.lines[i]
+
+
+def check_pointers(tree, sources, update):
+    path = tree / POINTER_BASELINE
+    baseline = read_baseline(path, POINTER_VERSION)
+    counts = {}
+    ok = True
+    for src in sources:
+        lines = list(pointer_casts(src))
+        if lines:
+            counts[src.path] = len(lines)
+        limit = baseline.get(src.path, 0)
+        if len(lines) > limit:
+            print(f"{src.path}:{lines[limit]}: pointer encoding count grew from {limit} to {len(lines)}. "
+                  "Pass typed handles through the owning API and remove the integer conversion.", file=sys.stderr)
+            ok = False
+    if ok and update:
+        rows = sorted(f"{p}\t{n}" for p, n in counts.items())
+        path.write_text("\n".join([POINTER_VERSION, *rows]) + "\n", encoding="utf-8")
+    elif ok and baseline != counts:
+        print("Lower the pointer encoding baseline with --update-baseline.", file=sys.stderr)
+        ok = False
+    return ok
 
 
 def check_hygiene(tree, paths, sources):
@@ -431,6 +468,10 @@ def check_hygiene(tree, paths, sources):
     for src in sources:
         if src.nlines > LOC_LIMIT:
             print(f"{src.path}: {src.nlines} lines (limit {LOC_LIMIT}): split into submodules", file=sys.stderr)
+            ok = False
+        for ln, name in src.retired_readers:
+            print(f"{src.path}:{ln}: retired planner dispatch `{name}`. "
+                  "Use a named typed operation for the field.", file=sys.stderr)
             ok = False
         for ln in src.cfg_test_lines:
             print(f"{src.path}:{ln}: inline #[cfg(test)] in src/; move tests to crate tests/", file=sys.stderr)
@@ -488,6 +529,7 @@ def check(tree, update=False):
     paths = list_rust_files(tree)
     files = src_sources(tree, paths)
     hygiene_ok = check_hygiene(tree, paths, files)
+    hygiene_ok = check_pointers(tree, files, update) and hygiene_ok
     clones = Clones(files)
     counts, path = clones.counts(), tree / BASELINE
     baseline = read_baseline(path)
@@ -533,6 +575,7 @@ def selftest():
         for d in ("rust/crates/demo-safe/src", "rust/crates/sift-abi/src", "rust/crates/sift-ffi/src", "scripts/check"):
             (tree / d).mkdir(parents=True)
         subprocess.run(["git", "init", "-q", str(tree)], check=True)
+        (tree / POINTER_BASELINE).write_text(POINTER_VERSION + "\n", encoding="utf-8")
         baseline = tree / BASELINE
         baseline.write_text(BASELINE_VERSION + "\n", encoding="utf-8")
         w = lambda rel, txt: (tree / rel).write_text(txt, encoding="utf-8")
@@ -571,6 +614,16 @@ def selftest():
         ok, err = run()
         assert ok, err
         (tree / "postgres/callbacks/demo.h").unlink()
+        w(b, "fn node_get(op: u32) {}")
+        ok, err = run()
+        assert not ok and "retired planner dispatch" in err, err
+        for expr in ("p2u(ptr)", "u2p::<List>(n)", "ptr as usize /* comment */ as\nu64"):
+            w(b, f"fn encode() {{ {expr}; }}")
+            ok, err = run(update=True)
+            assert not ok and "pointer encoding count grew" in err, err
+        w(b, '// p2u(ptr)\nfn text() { let _ = "u2p(n) as usize as u64"; }')
+        ok, err = run()
+        assert ok, err
         w(b, "pub struct Local; impl Local { pub const EMPTY: Self = Self; }\n" + short + table)
         ok, err = run()
         assert ok, f"selftest associated EMPTY failed: {err}"

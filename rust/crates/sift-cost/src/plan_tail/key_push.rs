@@ -58,7 +58,7 @@ fn groups_only<H: PlanTailHost>(h: &H, sub: u64) -> Result<bool, H::Error> {
 
 fn window_sub_quiet<H: PlanTailHost>(h: &H, sub: u64) -> Result<bool, H::Error> {
     let qi = h.query_info(sub)?;
-    let hav = h.query_part(sub, 1)?[2];
+    let hav = h.read_grouping(sub)?[2];
     if h.is_volatile(qi.target_list)? || h.is_volatile(hav)? {
         return Ok(false);
     }
@@ -73,11 +73,11 @@ fn window_sub_quiet<H: PlanTailHost>(h: &H, sub: u64) -> Result<bool, H::Error> 
     {
         return Ok(false);
     }
-    let wcs = h.query_part(sub, 3)?[1];
+    let wcs = h.read_dependencies(sub)?[1];
     for wc in h.list_collect(wcs)? {
-        let wi = h.read_winclause(wc, 0)?;
+        let wi = h.read_window_clause(wc)?;
         if wi[3] != 0 {
-            let so = h.read_winclause(wc, 1)?;
+            let so = h.read_window_offsets(wc)?;
             if h.is_volatile(so[0])? || h.is_volatile(so[1])? {
                 return Ok(false);
             }
@@ -97,7 +97,7 @@ fn group_key_of<H: PlanTailHost>(h: &H, sub: u64, attno: i32) -> Result<u64, H::
     if ti.resjunk || ti.ressortgroupref == 0 || h.is_volatile(e)? {
         return Ok(0);
     }
-    let gc = h.query_part(sub, 1)?[0];
+    let gc = h.read_grouping(sub)?[0];
     for sgc in h.list_collect(gc)? {
         let sref = h.read_sgc(sgc)?[0] as u32;
         if sref == ti.ressortgroupref {
@@ -252,7 +252,7 @@ fn keys_of<H: PlanTailHost>(
     {
         return Ok(0);
     }
-    let sub = h.rte_part(h.rt_fetch(a, rtable)?, 1)?[0];
+    let sub = h.read_rte_source(h.rt_fetch(a, rtable)?)?[0];
     let has_win = (h.query_info(sub)?.flags & PT_QF_HAS_WINFUNCS) != 0;
     for &c in quals {
         let Some((dv, av)) = join_equality(h, c, d, a)? else {
@@ -529,7 +529,7 @@ pub(crate) fn run_key_push<H: PlanTailHost>(h: &H, q: u64) -> Result<bool, H::Er
         if ari.kind() != PT_RK_SUBQUERY || ari.flag(PT_RF_LATERAL | PT_RF_SEC_BARRIER) {
             continue;
         }
-        let sub = h.rte_part(arte, 1)?[0];
+        let sub = h.read_rte_source(arte)?[0];
         if !groups_only(h, sub)? {
             continue;
         }

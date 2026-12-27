@@ -1,24 +1,19 @@
-//! Unified `agg_plan_pg_{a,b,c}.c` backend for `agg::plan::bridge::rewrite_host`.
-//! Replaces `sift_pl_node_get`, `sift_pl_node_set`, and `sift_pl_pg_try` from
-//! the retired `src/host_pg/agg_plan_pg_pl_rest.c`.
-
 use crate::plan::host::inspect;
 pub use crate::plan::host::join::u2p;
 #[cfg(feature = "host-pg")]
 pub mod catalog;
 #[cfg(feature = "host-pg")]
-pub mod node_set;
+mod planner;
 #[cfg(feature = "host-pg")]
-pub mod nodes;
+pub mod set;
+pub(crate) use planner::*;
 #[cfg(feature = "host-pg")]
 pub mod throwing;
 
 use core::ffi::c_void;
 
-use crate::plan::host::client::{fd_addr, fd_batch, fd_get, node_tags, read};
+use crate::plan::host::client::{fd_batch, fd_get, node_tags, read};
 use crate::plan::host::fields::*;
-
-use crate::plan::host::rewrite::nodes::{get_planner_path, get_query_rte};
 
 #[inline]
 pub fn pl_jc(jt: u64) -> u64 {
@@ -52,749 +47,815 @@ pub fn pl_tag_code(n: *const c_void) -> u64 {
     sift_pg_sys::pg_rewrite_tag_code(read::node_tag(n as u64) as usize)
 }
 
-#[inline]
-pub fn node_get(op: u32, a: u64, b: u64) -> [u64; 4] {
-    match op {
-        0 => [pl_tag_code(u2p(a) as *const c_void), 0, 0, 0],
-        11 if b == 1 => [
-            read::var_typmod(a),
-            read::var_nulling(a),
-            read::var_nosyn(a),
-            read::var_location(a),
+pub(crate) fn var(a: u64) -> [u64; 4] {
+    [
+        read::var_no(a),
+        read::var_attno(a),
+        read::var_levelsup(a) | (read::var_type(a) << 32),
+        read::var_collid(a) | (u64::from(read::var_nulling(a) != 0) << 32),
+    ]
+}
+
+pub(crate) fn var_source(a: u64) -> [u64; 4] {
+    [
+        read::var_typmod(a),
+        read::var_nulling(a),
+        read::var_nosyn(a),
+        read::var_location(a),
+    ]
+}
+
+pub(crate) fn constant(a: u64) -> [u64; 4] {
+    [
+        read::const_type(a),
+        read::const_typmod(a),
+        read::const_collid(a)
+            | (read::const_isnull(a) << 32)
+            | (read::const_byval(a) << 33)
+            | ((read::const_len(a) & 0xffff) << 40),
+        read::const_value(a),
+    ]
+}
+
+pub(crate) fn operator(a: u64) -> [u64; 4] {
+    [
+        read::op_no(a),
+        read::op_funcid(a),
+        read::op_resulttype(a) | (read::op_inputcollid(a) << 32),
+        read::op_args(a),
+    ]
+}
+
+pub(crate) fn function(a: u64) -> [u64; 4] {
+    [
+        read::func_id(a),
+        read::func_resulttype(a),
+        read::func_inputcollid(a),
+        read::func_args(a),
+    ]
+}
+
+pub(crate) fn boolean(a: u64) -> [u64; 4] {
+    let bop = read::bool_op(a);
+    let args = read::bool_args(a);
+    [
+        if bop == 0 {
+            0
+        } else if bop == 1 {
+            1
+        } else {
+            2
+        },
+        args,
+        0,
+        0,
+    ]
+}
+
+pub(crate) fn boolean_test(a: u64) -> [u64; 4] {
+    [read::boolean_test(a), read::boolean_arg(a), 0, 0]
+}
+
+pub(crate) fn null_test(a: u64) -> [u64; 4] {
+    [
+        u64::from(read::null_test(a) != 0),
+        read::null_arg(a),
+        read::null_row(a),
+        0,
+    ]
+}
+
+pub(crate) fn sublink(a: u64) -> [u64; 4] {
+    [
+        pl_sc(read::sublink_type(a)),
+        read::sublink_test(a),
+        read::sublink_select(a),
+        read::sublink_location(a),
+    ]
+}
+
+pub(crate) fn aggregate(a: u64) -> [u64; 4] {
+    [
+        read::agg_fnoid(a) | (read::agg_type(a) << 32),
+        read::agg_collid(a) | (read::agg_inputcollid(a) << 32),
+        read::agg_args(a),
+        read::agg_filter(a),
+    ]
+}
+
+pub(crate) fn aggregate_options(a: u64) -> [u64; 4] {
+    let [at, ds, or, lvl, kd, st, va, da] = [
+        read::agg_argtypes(a),
+        read::agg_distinct(a),
+        read::agg_order(a),
+        read::agg_levelsup(a),
+        read::agg_kind(a),
+        read::agg_star(a),
+        read::agg_variadic(a),
+        read::agg_directargs(a),
+    ];
+    let fl = lvl
+        | (u64::from(kd != u64::from(b'n')) << 16)
+        | (u64::from(st != 0) << 24)
+        | (u64::from(va != 0) << 25)
+        | (u64::from(da != 0) << 26)
+        | ((kd & 0xFF) << 32);
+    [at, ds, or, fl]
+}
+
+pub(crate) fn aggregate_position(a: u64) -> [u64; 4] {
+    let [da, loc, ano] = [
+        read::agg_directargs(a),
+        read::agg_location(a),
+        read::agg_no(a),
+    ];
+    [da, loc, ano & 0xFFFF_FFFF, 0]
+}
+
+pub(crate) fn join(a: u64) -> [u64; 4] {
+    [
+        pl_jc(read::join_type(a)) | (read::join_index(a) << 32),
+        read::join_left(a),
+        read::join_right(a),
+        read::join_quals(a),
+    ]
+}
+
+pub(crate) fn from(a: u64) -> [u64; 4] {
+    [read::from_list(a), read::from_quals(a), 0, 0]
+}
+
+pub(crate) fn set_operation(a: u64) -> [u64; 4] {
+    let p = u2p(a).cast_const();
+    let [sop, all, l, r, ct] = fd_batch(
+        p,
+        [
+            FD_SETOPERATIONSTMT_OP,
+            FD_SETOPERATIONSTMT_ALL,
+            FD_SETOPERATIONSTMT_LARG,
+            FD_SETOPERATIONSTMT_RARG,
+            FD_SETOPERATIONSTMT_COLTYPES,
         ],
-        11 => [
-            read::var_no(a),
-            read::var_attno(a),
-            read::var_levelsup(a) | (read::var_type(a) << 32),
-            read::var_collid(a) | (u64::from(read::var_nulling(a) != 0) << 32),
+    );
+    [u64::from(sop == 1) | (u64::from(all != 0) << 8), l, r, ct]
+}
+
+pub(crate) fn set_columns(a: u64) -> [u64; 4] {
+    let p = u2p(a).cast_const();
+    let [tm, co, gc] = fd_batch(
+        p,
+        [
+            FD_SETOPERATIONSTMT_COLTYPMODS,
+            FD_SETOPERATIONSTMT_COLCOLLATIONS,
+            FD_SETOPERATIONSTMT_GROUPCLAUSES,
         ],
-        13 => [
-            read::const_type(a),
-            read::const_typmod(a),
-            read::const_collid(a)
-                | (read::const_isnull(a) << 32)
-                | (read::const_byval(a) << 33)
-                | ((read::const_len(a) & 0xffff) << 40),
-            read::const_value(a),
+    );
+    [tm, co, gc, 0]
+}
+
+pub(crate) fn target_entry(a: u64) -> [u64; 4] {
+    [
+        read::tle_expr(a),
+        read::tle_resno(a),
+        read::tle_sortgroupref(a) | (read::tle_resjunk(a) << 32),
+        read::tle_resname(a),
+    ]
+}
+
+pub(crate) fn sort_group(a: u64) -> [u64; 4] {
+    let p = u2p(a).cast_const();
+    let [rf, eq, so, nf, hb] = fd_batch(
+        p,
+        [
+            FD_SORTGROUPCLAUSE_TLESORTGROUPREF,
+            FD_SORTGROUPCLAUSE_EQOP,
+            FD_SORTGROUPCLAUSE_SORTOP,
+            FD_SORTGROUPCLAUSE_NULLS_FIRST,
+            FD_SORTGROUPCLAUSE_HASHABLE,
         ],
-        14 => [
-            read::op_no(a),
-            read::op_funcid(a),
-            read::op_resulttype(a) | (read::op_inputcollid(a) << 32),
-            if b == 1 {
-                read::op_retset(a)
-            } else {
-                read::op_args(a)
-            },
+    );
+    [rf, eq, so, u64::from(nf != 0) | (u64::from(hb != 0) << 1)]
+}
+
+pub(crate) fn cte(a: u64) -> [u64; 4] {
+    let p = u2p(a).cast_const();
+    let [nm, q, mat, rec, rc] = fd_batch(
+        p,
+        [
+            FD_COMMONTABLEEXPR_CTENAME,
+            FD_COMMONTABLEEXPR_CTEQUERY,
+            FD_COMMONTABLEEXPR_CTEMATERIALIZED,
+            FD_COMMONTABLEEXPR_CTERECURSIVE,
+            FD_COMMONTABLEEXPR_CTEREFCOUNT,
         ],
-        15 => [
-            read::func_id(a),
-            read::func_resulttype(a),
-            read::func_inputcollid(a),
-            read::func_args(a),
+    );
+    [
+        nm,
+        q,
+        (if mat == 1 {
+            1
+        } else if mat == 2 {
+            2
+        } else {
+            0
+        }) | (u64::from(rec != 0) << 8),
+        rc,
+    ]
+}
+
+pub(crate) fn parameter(a: u64) -> [u64; 4] {
+    let [pk, pid, pty] = [read::param_kind(a), read::param_id(a), read::param_type(a)];
+    [if pk <= 2 { pk } else { 9 }, pid, pty, 0]
+}
+
+pub(crate) fn relabel(a: u64) -> [u64; 4] {
+    let p = u2p(a).cast_const();
+    fd_batch(
+        p,
+        [
+            FD_RELABELTYPE_ARG,
+            FD_RELABELTYPE_RESULTTYPE,
+            FD_RELABELTYPE_RESULTTYPMOD,
+            FD_RELABELTYPE_RESULTCOLLID,
         ],
-        16 => {
-            let bop = read::bool_op(a);
-            let args = read::bool_args(a);
-            [
-                if bop == 0 {
-                    0
-                } else if bop == 1 {
-                    1
-                } else {
-                    2
-                },
-                args,
-                0,
-                0,
-            ]
+    )
+}
+
+pub(crate) fn coerce_io(a: u64) -> [u64; 4] {
+    let p = u2p(a).cast_const();
+    let [arg, rt, rc] = fd_batch(
+        p,
+        [
+            FD_COERCEVIAIO_ARG,
+            FD_COERCEVIAIO_RESULTTYPE,
+            FD_COERCEVIAIO_RESULTCOLLID,
+        ],
+    );
+    [arg, rt, 0, rc]
+}
+
+pub(crate) fn case_expr(a: u64) -> [u64; 4] {
+    let p = u2p(a).cast_const();
+    let [arg, args, def, ct, cc] = fd_batch(
+        p,
+        [
+            FD_CASEEXPR_ARG,
+            FD_CASEEXPR_ARGS,
+            FD_CASEEXPR_DEFRESULT,
+            FD_CASEEXPR_CASETYPE,
+            FD_CASEEXPR_CASECOLLID,
+        ],
+    );
+    [arg, args, def, ct | (cc << 32)]
+}
+
+pub(crate) fn case_when(a: u64) -> [u64; 4] {
+    let p = u2p(a).cast_const();
+    let [e, res] = fd_batch(p, [FD_CASEWHEN_EXPR, FD_CASEWHEN_RESULT]);
+    [e, res, 0, 0]
+}
+
+pub(crate) fn arguments(a: u64) -> [u64; 4] {
+    let p = u2p(a).cast_const();
+    match node_tags(p, false).1 {
+        46 => {
+            let [el, et, md] = fd_batch(
+                p,
+                [
+                    FD_ARRAYEXPR_ELEMENTS,
+                    FD_ARRAYEXPR_ELEMENT_TYPEID,
+                    FD_ARRAYEXPR_MULTIDIMS,
+                ],
+            );
+            [el, et, md, 0]
         }
-        17 => [read::boolean_test(a), read::boolean_arg(a), 0, 0],
-        18 => [
-            u64::from(read::null_test(a) != 0),
-            read::null_arg(a),
-            read::null_row(a),
-            0,
-        ],
-        1 | 2 => get_query_rte(op, u2p(a) as *const c_void, b),
-        19 => [
-            pl_sc(read::sublink_type(a)),
-            read::sublink_test(a),
-            read::sublink_select(a),
-            read::sublink_location(a),
-        ],
-        23 => [
-            pl_jc(read::join_type(a)) | (read::join_index(a) << 32),
-            read::join_left(a),
-            read::join_right(a),
-            read::join_quals(a),
-        ],
-        24 => [read::from_list(a), read::from_quals(a), 0, 0],
-        25 => [read::range_index(a), 0, 0, 0],
-        28 => [
-            read::tle_expr(a),
-            read::tle_resno(a),
-            read::tle_sortgroupref(a) | (read::tle_resjunk(a) << 32),
-            read::tle_resname(a),
-        ],
-        _ => node_get_rest(op, a, b),
+        51 => [fd_get(p, FD_ROWEXPR_ARGS), 0, 0, 0],
+        50 => [fd_get(p, FD_COLLATEEXPR_ARG), 0, 0, 0],
+        18 => [fd_get(p, FD_COALESCEEXPR_ARGS), 0, 0, 0],
+        39 => [fd_get(p, FD_NULLIFEXPR_ARGS), 0, 0, 0],
+        _ => [0; 4],
     }
 }
 
-#[inline(never)]
-fn node_get_rest(op: u32, a: u64, b: u64) -> [u64; 4] {
-    let p = u2p(a) as *const c_void;
-    match op {
-        20 => match b {
-            1 => {
-                let [at, ds, or, lvl, kd, st, va, da] = [
-                    read::agg_argtypes(a),
-                    read::agg_distinct(a),
-                    read::agg_order(a),
-                    read::agg_levelsup(a),
-                    read::agg_kind(a),
-                    read::agg_star(a),
-                    read::agg_variadic(a),
-                    read::agg_directargs(a),
-                ];
-                let fl = lvl
-                    | (u64::from(kd != u64::from(b'n')) << 16)
-                    | (u64::from(st != 0) << 24)
-                    | (u64::from(va != 0) << 25)
-                    | (u64::from(da != 0) << 26)
-                    | ((kd & 0xFF) << 32);
-                [at, ds, or, fl]
-            }
-            2 => {
-                let [da, loc, ano] = [
-                    read::agg_directargs(a),
-                    read::agg_location(a),
-                    read::agg_no(a),
-                ];
-                [da, loc, ano & 0xFFFF_FFFF, 0]
-            }
-            _ => [
-                read::agg_fnoid(a) | (read::agg_type(a) << 32),
-                read::agg_collid(a) | (read::agg_inputcollid(a) << 32),
-                read::agg_args(a),
-                read::agg_filter(a),
-            ],
-        },
-        26 => {
-            if b == 1 {
-                let [tm, co, gc] = fd_batch(
-                    p,
-                    [
-                        FD_SETOPERATIONSTMT_COLTYPMODS,
-                        FD_SETOPERATIONSTMT_COLCOLLATIONS,
-                        FD_SETOPERATIONSTMT_GROUPCLAUSES,
-                    ],
-                );
-                [tm, co, gc, 0]
-            } else {
-                let [sop, all, l, r, ct] = fd_batch(
-                    p,
-                    [
-                        FD_SETOPERATIONSTMT_OP,
-                        FD_SETOPERATIONSTMT_ALL,
-                        FD_SETOPERATIONSTMT_LARG,
-                        FD_SETOPERATIONSTMT_RARG,
-                        FD_SETOPERATIONSTMT_COLTYPES,
-                    ],
-                );
-                [u64::from(sop == 1) | (u64::from(all != 0) << 8), l, r, ct]
-            }
-        }
-        29 => {
-            let [rf, eq, so, nf, hb] = fd_batch(
-                p,
-                [
-                    FD_SORTGROUPCLAUSE_TLESORTGROUPREF,
-                    FD_SORTGROUPCLAUSE_EQOP,
-                    FD_SORTGROUPCLAUSE_SORTOP,
-                    FD_SORTGROUPCLAUSE_NULLS_FIRST,
-                    FD_SORTGROUPCLAUSE_HASHABLE,
-                ],
-            );
-            [rf, eq, so, u64::from(nf != 0) | (u64::from(hb != 0) << 1)]
-        }
-        30 => {
-            let [nm, q, mat, rec, rc] = fd_batch(
-                p,
-                [
-                    FD_COMMONTABLEEXPR_CTENAME,
-                    FD_COMMONTABLEEXPR_CTEQUERY,
-                    FD_COMMONTABLEEXPR_CTEMATERIALIZED,
-                    FD_COMMONTABLEEXPR_CTERECURSIVE,
-                    FD_COMMONTABLEEXPR_CTEREFCOUNT,
-                ],
-            );
-            [
-                nm,
-                q,
-                (if mat == 1 {
-                    1
-                } else if mat == 2 {
-                    2
-                } else {
-                    0
-                }) | (u64::from(rec != 0) << 8),
-                rc,
-            ]
-        }
-        31 => {
-            let [pk, pid, pty] = [read::param_kind(a), read::param_id(a), read::param_type(a)];
-            [if pk <= 2 { pk } else { 9 }, pid, pty, 0]
-        }
-        32 => {
-            if b == 1 {
-                let [arg, rt, rc] = fd_batch(
-                    p,
-                    [
-                        FD_COERCEVIAIO_ARG,
-                        FD_COERCEVIAIO_RESULTTYPE,
-                        FD_COERCEVIAIO_RESULTCOLLID,
-                    ],
-                );
-                [arg, rt, 0, rc]
-            } else {
-                fd_batch(
-                    p,
-                    [
-                        FD_RELABELTYPE_ARG,
-                        FD_RELABELTYPE_RESULTTYPE,
-                        FD_RELABELTYPE_RESULTTYPMOD,
-                        FD_RELABELTYPE_RESULTCOLLID,
-                    ],
-                )
-            }
-        }
-        33 => {
-            let [arg, args, def, ct, cc] = fd_batch(
-                p,
-                [
-                    FD_CASEEXPR_ARG,
-                    FD_CASEEXPR_ARGS,
-                    FD_CASEEXPR_DEFRESULT,
-                    FD_CASEEXPR_CASETYPE,
-                    FD_CASEEXPR_CASECOLLID,
-                ],
-            );
-            [arg, args, def, ct | (cc << 32)]
-        }
-        34 => {
-            let [e, res] = fd_batch(p, [FD_CASEWHEN_EXPR, FD_CASEWHEN_RESULT]);
-            [e, res, 0, 0]
-        }
-        35 => match node_tags(p, false).1 {
-            46 => {
-                let [el, et, md] = fd_batch(
-                    p,
-                    [
-                        FD_ARRAYEXPR_ELEMENTS,
-                        FD_ARRAYEXPR_ELEMENT_TYPEID,
-                        FD_ARRAYEXPR_MULTIDIMS,
-                    ],
-                );
-                [el, et, md, 0]
-            }
-            51 => [fd_get(p, FD_ROWEXPR_ARGS), 0, 0, 0],
-            50 => [fd_get(p, FD_COLLATEEXPR_ARG), 0, 0, 0],
-            18 => [fd_get(p, FD_COALESCEEXPR_ARGS), 0, 0, 0],
-            39 => [fd_get(p, FD_NULLIFEXPR_ARGS), 0, 0, 0],
-            _ => [0; 4],
-        },
-        36 => {
-            if node_tags(p, false).1 == 14 {
-                fd_batch(
-                    p,
-                    [
-                        FD_SCALARARRAYOPEXPR_OPNO,
-                        FD_SCALARARRAYOPEXPR_INPUTCOLLID,
-                        FD_SCALARARRAYOPEXPR_ARGS,
-                        FD_SCALARARRAYOPEXPR_USEOR,
-                    ],
-                )
-            } else {
-                let [on, ic, args] = fd_batch(
-                    p,
-                    [
-                        FD_DISTINCTEXPR_OPNO,
-                        FD_DISTINCTEXPR_INPUTCOLLID,
-                        FD_DISTINCTEXPR_ARGS,
-                    ],
-                );
-                [on, ic, args, 0]
-            }
-        }
-        37 => {
-            if b == 1 {
-                [fd_get(p, FD_ROWCOMPAREEXPR_INPUTCOLLIDS), 0, 0, 0]
-            } else {
-                let rk = inspect::row_kind(p.cast_mut());
-                let [opf, la, rarg] = fd_batch(
-                    p,
-                    [
-                        FD_ROWCOMPAREEXPR_OPFAMILIES,
-                        FD_ROWCOMPAREEXPR_LARGS,
-                        FD_ROWCOMPAREEXPR_RARGS,
-                    ],
-                );
-                [
-                    match rk {
-                        1 => 1,
-                        2 => 2,
-                        4 => 3,
-                        5 => 4,
-                        _ => 0,
-                    },
-                    opf,
-                    la,
-                    rarg,
-                ]
-            }
-        }
-        38 => fd_batch(
+pub(crate) fn comparison(a: u64) -> [u64; 4] {
+    let p = u2p(a).cast_const();
+    if node_tags(p, false).1 == 14 {
+        fd_batch(
             p,
             [
-                FD_PLACEHOLDERVAR_PHEXPR,
-                FD_PLACEHOLDERVAR_PHRELS,
-                FD_PLACEHOLDERVAR_PHNULLINGRELS,
-                FD_PLACEHOLDERVAR_PHLEVELSUP,
+                FD_SCALARARRAYOPEXPR_OPNO,
+                FD_SCALARARRAYOPEXPR_INPUTCOLLID,
+                FD_SCALARARRAYOPEXPR_ARGS,
+                FD_SCALARARRAYOPEXPR_USEOR,
             ],
-        ),
-        39 => {
-            if b == 1 {
-                let [wc, ic, loc] = fd_batch(
-                    p,
-                    [
-                        FD_WINDOWFUNC_WINCOLLID,
-                        FD_WINDOWFUNC_INPUTCOLLID,
-                        FD_WINDOWFUNC_LOCATION,
-                    ],
-                );
-                [wc, ic, loc, 0]
-            } else {
-                let [fnid, ty, wr, wa, ws, args, flt] = fd_batch(
-                    p,
-                    [
-                        FD_WINDOWFUNC_WINFNOID,
-                        FD_WINDOWFUNC_WINTYPE,
-                        FD_WINDOWFUNC_WINREF,
-                        FD_WINDOWFUNC_WINAGG,
-                        FD_WINDOWFUNC_WINSTAR,
-                        FD_WINDOWFUNC_ARGS,
-                        FD_WINDOWFUNC_AGGFILTER,
-                    ],
-                );
-                [
-                    fnid | (ty << 32),
-                    wr | (u64::from(wa != 0) << 32) | (u64::from(ws != 0) << 33),
-                    args,
-                    flt,
-                ]
-            }
-        }
-        40 => {
-            if b == 1 {
-                let [so, eo] =
-                    fd_batch(p, [FD_WINDOWCLAUSE_STARTOFFSET, FD_WINDOWCLAUSE_ENDOFFSET]);
-                [so, eo, 0, 0]
-            } else {
-                let [wr, fo, pc, oc, so, eo] = fd_batch(
-                    p,
-                    [
-                        FD_WINDOWCLAUSE_WINREF,
-                        FD_WINDOWCLAUSE_FRAMEOPTIONS,
-                        FD_WINDOWCLAUSE_PARTITIONCLAUSE,
-                        FD_WINDOWCLAUSE_ORDERCLAUSE,
-                        FD_WINDOWCLAUSE_STARTOFFSET,
-                        FD_WINDOWCLAUSE_ENDOFFSET,
-                    ],
-                );
-                [
-                    wr | ((fo & 0xFFFF_FFFF) << 32),
-                    pc,
-                    oc,
-                    u64::from(so != 0) | (u64::from(eo != 0) << 1),
-                ]
-            }
-        }
-        41 => {
-            let interval = inspect::interval(p.cast_mut());
+        )
+    } else {
+        let [on, ic, args] = fd_batch(
+            p,
             [
-                interval.infinite,
-                interval.month,
-                interval.day,
-                interval.time,
-            ]
-        }
-        42 => match b {
-            1 => fd_batch(
-                p,
-                [
-                    FD_SUBPLAN_TESTEXPR,
-                    FD_SUBPLAN_ARGS,
-                    FD_SUBPLAN_SETPARAM,
-                    FD_SUBPLAN_STARTUP_COST,
-                ],
-            ),
-            2 => [fd_get(p, FD_SUBPLAN_PER_CALL_COST), 0, 0, 0],
-            _ => {
-                let [st, pid, nm, uh] = fd_batch(
-                    p,
-                    [
-                        FD_SUBPLAN_SUBLINKTYPE,
-                        FD_SUBPLAN_PLAN_ID,
-                        FD_SUBPLAN_PLAN_NAME,
-                        FD_SUBPLAN_USEHASHTABLE,
-                    ],
-                );
-                [pl_sc(st), pid, nm, uh]
-            }
-        },
-        43 => {
-            let [oj, jt, ml, mr] = fd_batch(
-                p,
-                [
-                    FD_SPECIALJOININFO_OJRELID,
-                    FD_SPECIALJOININFO_JOINTYPE,
-                    FD_SPECIALJOININFO_MIN_LEFTHAND,
-                    FD_SPECIALJOININFO_MIN_RIGHTHAND,
-                ],
-            );
-            [oj | (pl_jc(jt) << 32), ml, mr, 0]
-        }
-        44 => {
-            let [cl, pc, pd, sl, orel, crel] = fd_batch(
-                p,
-                [
-                    FD_RESTRICTINFO_CLAUSE,
-                    FD_RESTRICTINFO_PSEUDOCONSTANT,
-                    FD_RESTRICTINFO_IS_PUSHED_DOWN,
-                    FD_RESTRICTINFO_SECURITY_LEVEL,
-                    FD_RESTRICTINFO_OUTER_RELIDS,
-                    FD_RESTRICTINFO_CLAUSE_RELIDS,
-                ],
-            );
-            [
-                cl,
-                u64::from(pc != 0) | (u64::from(pd != 0) << 1) | (sl << 8),
-                orel,
-                crel,
-            ]
-        }
-        45 => match b {
-            0 => {
-                let [rf, lv] = fd_batch(p, [FD_GROUPINGFUNC_REFS, FD_GROUPINGFUNC_AGGLEVELSUP]);
-                [rf, lv, 0, 0]
-            }
-            1 => {
-                let [fe, ps, pv] = fd_batch(
-                    p,
-                    [
-                        FD_JSONEXPR_FORMATTED_EXPR,
-                        FD_JSONEXPR_PATH_SPEC,
-                        FD_JSONEXPR_PASSING_VALUES,
-                    ],
-                );
-                [fe, ps, pv, 0]
-            }
-            2 => {
-                let [oe, oer] = fd_batch(p, [FD_JSONEXPR_ON_EMPTY, FD_JSONEXPR_ON_ERROR]);
-                [
-                    u64::from(oe != 0),
-                    if oe != 0 {
-                        fd_get(u2p(oe), FD_JSONBEHAVIOR_EXPR)
-                    } else {
-                        0
-                    },
-                    u64::from(oer != 0),
-                    if oer != 0 {
-                        fd_get(u2p(oer), FD_JSONBEHAVIOR_EXPR)
-                    } else {
-                        0
-                    },
-                ]
-            }
-            3 => [fd_get(p, FD_RANGETBLFUNCTION_FUNCEXPR), 0, 0, 0],
-            4 => [fd_get(p, FD_ALTERNATIVESUBPLAN_SUBPLANS), 0, 0, 0],
-            5 => [fd_get(p, FD_PLANNERPARAMITEM_PARAMID), 0, 0, 0],
-            6 => [inspect::string_value(p.cast_mut()), 0, 0, 0],
-            _ => [fd_get(p, FD_GROUPPATHEXTRADATA_HAVINGQUAL), 0, 0, 0],
-        },
-        46 => match b {
-            0 => {
-                let [hc, hv, opf, co, ms] = fd_batch(
-                    p,
-                    [
-                        FD_EQUIVALENCECLASS_EC_HAS_CONST,
-                        FD_EQUIVALENCECLASS_EC_HAS_VOLATILE,
-                        FD_EQUIVALENCECLASS_EC_OPFAMILIES,
-                        FD_EQUIVALENCECLASS_EC_COLLATION,
-                        FD_EQUIVALENCECLASS_EC_MEMBERS,
-                    ],
-                );
-                [u64::from(hc != 0) | (u64::from(hv != 0) << 1), opf, co, ms]
-            }
-            1 => [fd_get(p, FD_EQUIVALENCECLASS_EC_RELIDS), 0, 0, 0],
-            2 => fd_batch(
-                p,
-                [
-                    FD_EQUIVALENCEMEMBER_EM_EXPR,
-                    FD_EQUIVALENCEMEMBER_EM_DATATYPE,
-                    FD_EQUIVALENCEMEMBER_EM_IS_CHILD,
-                    FD_EQUIVALENCEMEMBER_EM_RELIDS,
-                ],
-            ),
-            _ => {
-                let [opf, nf, ec] = fd_batch(
-                    p,
-                    [
-                        FD_PATHKEY_PK_OPFAMILY,
-                        FD_PATHKEY_PK_NULLS_FIRST,
-                        FD_PATHKEY_PK_ECLASS,
-                    ],
-                );
-                let [co, ms] = fd_batch(
-                    u2p(ec),
-                    [
-                        FD_EQUIVALENCECLASS_EC_COLLATION,
-                        FD_EQUIVALENCECLASS_EC_MEMBERS,
-                    ],
-                );
-                [opf | (u64::from(nf != 0) << 32), co, ms, ec]
-            }
-        },
-        47 | 48 | 51 => get_planner_path(op, p, b),
-        49 => {
-            let [pr, cr, tv] = fd_batch(
-                p,
-                [
-                    FD_APPENDRELINFO_PARENT_RELID,
-                    FD_APPENDRELINFO_CHILD_RELID,
-                    FD_APPENDRELINFO_TRANSLATED_VARS,
-                ],
-            );
-            [pr, cr, tv, 0]
-        }
-        50 => {
-            if b == 0 {
-                let [oid, am, nc, nkc, po, uq, im, hy] = fd_batch(
-                    p,
-                    [
-                        FD_INDEXOPTINFO_INDEXOID,
-                        FD_INDEXOPTINFO_RELAM,
-                        FD_INDEXOPTINFO_NCOLUMNS,
-                        FD_INDEXOPTINFO_NKEYCOLUMNS,
-                        FD_INDEXOPTINFO_PREDOK,
-                        FD_INDEXOPTINFO_UNIQUE,
-                        FD_INDEXOPTINFO_IMMEDIATE,
-                        FD_INDEXOPTINFO_HYPOTHETICAL,
-                    ],
-                );
-                let [sa, ip, pd] = fd_batch(
-                    p,
-                    [
-                        FD_INDEXOPTINFO_AMSEARCHARRAY,
-                        FD_INDEXOPTINFO_INDEXPRS,
-                        FD_INDEXOPTINFO_INDPRED,
-                    ],
-                );
-                [
-                    oid | (am << 32),
-                    (nc & 0xFFFF)
-                        | ((nkc & 0xFFFF) << 16)
-                        | (u64::from(po != 0) << 32)
-                        | (u64::from(uq != 0) << 33)
-                        | (u64::from(im != 0) << 34)
-                        | (u64::from(hy != 0) << 35)
-                        | (u64::from(sa != 0) << 36),
-                    ip,
-                    pd,
-                ]
-            } else {
-                fd_batch(
-                    p,
-                    [
-                        FD_INDEXOPTINFO_INDEXKEYS,
-                        FD_INDEXOPTINFO_OPFAMILY,
-                        FD_INDEXOPTINFO_OPCINTYPE,
-                        FD_INDEXOPTINFO_INDEXCOLLATIONS,
-                    ],
-                )
-            }
-        }
-        52 => match b {
-            0 => fd_batch(
-                p,
-                [
-                    FD_PLAN_LEFTTREE,
-                    FD_PLAN_RIGHTTREE,
-                    FD_PLAN_QUAL,
-                    FD_PLAN_EXTPARAM,
-                ],
-            ),
-            1 => {
-                let (_, _, pt, _, _) = node_tags(p, false);
-                let rid = fd_get(p, FD_SCAN_SCANRELID);
-                let ch = match pt {
-                    20 => fd_get(p, FD_CUSTOMSCAN_CUSTOM_PLANS),
-                    21 => fd_get(p, FD_APPEND_APPENDPLANS),
-                    22 => fd_get(p, FD_MERGEAPPEND_MERGEPLANS),
-                    _ => 0,
-                };
-                let sq = if pt == 7 {
-                    fd_get(p, FD_SUBQUERYSCAN_SUBPLAN)
-                } else {
-                    0
-                };
-                [rid, ch, sq, 0]
-            }
-            _ => {
-                let [pt, sp, rt] = fd_batch(
-                    p,
-                    [
-                        FD_PLANNEDSTMT_PLANTREE,
-                        FD_PLANNEDSTMT_SUBPLANS,
-                        FD_PLANNEDSTMT_RTABLE,
-                    ],
-                );
-                [pt, sp, rt, 0]
-            }
-        },
-        53 => {
-            if b == 0 {
-                let rel = inspect::relation_info(p);
-                [rel.natts, rel.generated, rel.options, rel.size]
-            } else {
-                let attr = inspect::relation_attr(p, b as i64);
-                [attr.ty | ((attr.typmod & 0xFFFF_FFFF) << 32), 0, 0, 0]
-            }
-        }
-        54 => match b {
-            0 => fd_batch(
-                p,
-                [
-                    FD_SIFTSTOREOPS_ZONE,
-                    FD_SIFTSTOREOPS_ORDER,
-                    FD_SIFTSTOREOPS_JSONB,
-                    FD_SIFTSTOREOPS_SCOPE,
-                ],
-            ),
-            1 => {
-                let features = inspect::features(p.cast_mut());
-                [
-                    features.zone,
-                    features.order,
-                    features.json & 0x1F,
-                    features.scope & 3,
-                ]
-            }
-            2 => {
-                let [nc, cn, cs] = fd_batch(
-                    p,
-                    [
-                        FD_SIFTCOLSCHEMA_NCOLS,
-                        FD_SIFTCOLSCHEMA_CONNECTED,
-                        FD_SIFTCOLSCHEMA_COLS,
-                    ],
-                );
-                [nc, cn, cs, 0]
-            }
-            3 => {
-                let [sc, na] = fd_batch(p, [FD_SIFTCOLREL_SCHEMA, FD_SIFTCOLREL_NATTS]);
-                [sc, na, 0, 0]
-            }
-            4 => [fd_get(p, FD_SIFTAGGAGGPRICE_RANGE_PRUNE), 0, 0, 0],
-            5 => {
-                let [nx, ky, sm] = fd_batch(
-                    p,
-                    [
-                        FD_SIFTAGGSCOPEROUTE_NEXT,
-                        FD_SIFTAGGSCOPEROUTE_KEYS,
-                        FD_SIFTAGGSCOPEROUTE_SUMMARY_OID,
-                    ],
-                );
-                [nx, ky, sm, 0]
-            }
-            _ => {
-                let [co, cx, ao] = fd_batch(
-                    p,
-                    [
-                        FD_SIFTAGGRESOLVER_COLUMN,
-                        FD_SIFTAGGRESOLVER_CTX,
-                        FD_SIFTAGGRESOLVER_ARITH_OK,
-                    ],
-                );
-                [co, cx, ao, 0]
-            }
-        },
-        55 => match b {
-            0 => {
-                let ga = crate::plan::host::snapshot::planner_settings();
-                [
-                    ga.operator_cost.to_bits(),
-                    ga.tuple_cost.to_bits(),
-                    ga.work_mem as u64,
-                    ga.max_workers as u64,
-                ]
-            }
-            1 => {
-                let ga = crate::plan::host::snapshot::planner_settings();
-                [
-                    u64::from((ga.flags & 1) != 0),
-                    u64::from((ga.flags & 2) != 0),
-                    ga.work_budget,
-                    ga.current_context as usize as u64,
-                ]
-            }
-            2 => {
-                let ga = crate::plan::host::snapshot::expression_limits();
-                [
-                    ga.case_conds,
-                    ga.arith_tokens,
-                    ga.arith_stack,
-                    ga.topk_items,
-                ]
-            }
-            3 => {
-                let ga = crate::plan::host::snapshot::expression_limits();
-                [ga.topk_k, ga.lock_k, ga.union_arms, ga.union_distinct]
-            }
-            4 => {
-                let ga = crate::plan::host::snapshot::plan_methods();
-                [
-                    ga.group as usize as u64,
-                    ga.scan as usize as u64,
-                    ga.ordered as usize as u64,
-                    ga.push as usize as u64,
-                ]
-            }
-            5 => {
-                let ga = crate::plan::host::snapshot::planner_constants();
-                [(ga.encoding >> 16) & 1, (ga.encoding >> 24) & 0xFF, 0, 0]
-            }
-            _ => {
-                let ga = crate::plan::host::snapshot::planner_constants();
-                [ga.group_agg, ga.distinct, ga.ordered, ga.final_stage]
-            }
-        },
-        56 => {
-            if b == 0 {
-                fd_batch(
-                    p,
-                    [
-                        FD_SIFTAGGRELSOURCE_RELOID,
-                        FD_SIFTAGGRELSOURCE_IS_TABLE,
-                        FD_SIFTAGGRELSOURCE_IX,
-                        FD_SIFTAGGRELSOURCE_PART_ATT,
-                    ],
-                )
-            } else {
-                [inspect::source(p.cast_mut(), (b - 1) as i64), 0, 0, 0]
-            }
-        }
-        _ => [0; 4],
+                FD_DISTINCTEXPR_OPNO,
+                FD_DISTINCTEXPR_INPUTCOLLID,
+                FD_DISTINCTEXPR_ARGS,
+            ],
+        );
+        [on, ic, args, 0]
     }
+}
+
+pub(crate) fn row_compare(a: u64) -> [u64; 4] {
+    let p = u2p(a).cast_const();
+    let rk = inspect::row_kind(p.cast_mut());
+    let [opf, la, rarg] = fd_batch(
+        p,
+        [
+            FD_ROWCOMPAREEXPR_OPFAMILIES,
+            FD_ROWCOMPAREEXPR_LARGS,
+            FD_ROWCOMPAREEXPR_RARGS,
+        ],
+    );
+    [
+        match rk {
+            1 => 1,
+            2 => 2,
+            4 => 3,
+            5 => 4,
+            _ => 0,
+        },
+        opf,
+        la,
+        rarg,
+    ]
+}
+
+pub(crate) fn row_collations(a: u64) -> [u64; 4] {
+    let p = u2p(a).cast_const();
+    [fd_get(p, FD_ROWCOMPAREEXPR_INPUTCOLLIDS), 0, 0, 0]
+}
+
+pub(crate) fn placeholder(a: u64) -> [u64; 4] {
+    let p = u2p(a).cast_const();
+    fd_batch(
+        p,
+        [
+            FD_PLACEHOLDERVAR_PHEXPR,
+            FD_PLACEHOLDERVAR_PHRELS,
+            FD_PLACEHOLDERVAR_PHNULLINGRELS,
+            FD_PLACEHOLDERVAR_PHLEVELSUP,
+        ],
+    )
+}
+
+pub(crate) fn window_function(a: u64) -> [u64; 4] {
+    let p = u2p(a).cast_const();
+    let [fnid, ty, wr, wa, ws, args, flt] = fd_batch(
+        p,
+        [
+            FD_WINDOWFUNC_WINFNOID,
+            FD_WINDOWFUNC_WINTYPE,
+            FD_WINDOWFUNC_WINREF,
+            FD_WINDOWFUNC_WINAGG,
+            FD_WINDOWFUNC_WINSTAR,
+            FD_WINDOWFUNC_ARGS,
+            FD_WINDOWFUNC_AGGFILTER,
+        ],
+    );
+    [
+        fnid | (ty << 32),
+        wr | (u64::from(wa != 0) << 32) | (u64::from(ws != 0) << 33),
+        args,
+        flt,
+    ]
+}
+
+pub(crate) fn window_collation(a: u64) -> [u64; 4] {
+    let p = u2p(a).cast_const();
+    let [wc, ic, loc] = fd_batch(
+        p,
+        [
+            FD_WINDOWFUNC_WINCOLLID,
+            FD_WINDOWFUNC_INPUTCOLLID,
+            FD_WINDOWFUNC_LOCATION,
+        ],
+    );
+    [wc, ic, loc, 0]
+}
+
+pub(crate) fn window_clause(a: u64) -> [u64; 4] {
+    let p = u2p(a).cast_const();
+    let [wr, fo, pc, oc, so, eo] = fd_batch(
+        p,
+        [
+            FD_WINDOWCLAUSE_WINREF,
+            FD_WINDOWCLAUSE_FRAMEOPTIONS,
+            FD_WINDOWCLAUSE_PARTITIONCLAUSE,
+            FD_WINDOWCLAUSE_ORDERCLAUSE,
+            FD_WINDOWCLAUSE_STARTOFFSET,
+            FD_WINDOWCLAUSE_ENDOFFSET,
+        ],
+    );
+    [
+        wr | ((fo & 0xFFFF_FFFF) << 32),
+        pc,
+        oc,
+        u64::from(so != 0) | (u64::from(eo != 0) << 1),
+    ]
+}
+
+pub(crate) fn window_offsets(a: u64) -> [u64; 4] {
+    let p = u2p(a).cast_const();
+    let [so, eo] = fd_batch(p, [FD_WINDOWCLAUSE_STARTOFFSET, FD_WINDOWCLAUSE_ENDOFFSET]);
+    [so, eo, 0, 0]
+}
+
+pub(crate) fn interval(a: u64) -> [u64; 4] {
+    let p = u2p(a).cast_const();
+    let interval = inspect::interval(p.cast_mut());
+    [
+        interval.infinite,
+        interval.month,
+        interval.day,
+        interval.time,
+    ]
+}
+
+pub(crate) fn subplan(a: u64) -> [u64; 4] {
+    let p = u2p(a).cast_const();
+    let [st, pid, nm, uh] = fd_batch(
+        p,
+        [
+            FD_SUBPLAN_SUBLINKTYPE,
+            FD_SUBPLAN_PLAN_ID,
+            FD_SUBPLAN_PLAN_NAME,
+            FD_SUBPLAN_USEHASHTABLE,
+        ],
+    );
+    [pl_sc(st), pid, nm, uh]
+}
+
+pub(crate) fn subplan_inputs(a: u64) -> [u64; 4] {
+    let p = u2p(a).cast_const();
+    fd_batch(
+        p,
+        [
+            FD_SUBPLAN_TESTEXPR,
+            FD_SUBPLAN_ARGS,
+            FD_SUBPLAN_SETPARAM,
+            FD_SUBPLAN_STARTUP_COST,
+        ],
+    )
+}
+
+pub(crate) fn subplan_cost(a: u64) -> [u64; 4] {
+    let p = u2p(a).cast_const();
+    [fd_get(p, FD_SUBPLAN_PER_CALL_COST), 0, 0, 0]
+}
+
+pub(crate) fn special_join(a: u64) -> [u64; 4] {
+    let p = u2p(a).cast_const();
+    let [oj, jt, ml, mr] = fd_batch(
+        p,
+        [
+            FD_SPECIALJOININFO_OJRELID,
+            FD_SPECIALJOININFO_JOINTYPE,
+            FD_SPECIALJOININFO_MIN_LEFTHAND,
+            FD_SPECIALJOININFO_MIN_RIGHTHAND,
+        ],
+    );
+    [oj | (pl_jc(jt) << 32), ml, mr, 0]
+}
+
+pub(crate) fn restriction(a: u64) -> [u64; 4] {
+    let p = u2p(a).cast_const();
+    let [cl, pc, pd, sl, orel, crel] = fd_batch(
+        p,
+        [
+            FD_RESTRICTINFO_CLAUSE,
+            FD_RESTRICTINFO_PSEUDOCONSTANT,
+            FD_RESTRICTINFO_IS_PUSHED_DOWN,
+            FD_RESTRICTINFO_SECURITY_LEVEL,
+            FD_RESTRICTINFO_OUTER_RELIDS,
+            FD_RESTRICTINFO_CLAUSE_RELIDS,
+        ],
+    );
+    [
+        cl,
+        u64::from(pc != 0) | (u64::from(pd != 0) << 1) | (sl << 8),
+        orel,
+        crel,
+    ]
+}
+
+pub(crate) fn grouping_function(a: u64) -> [u64; 4] {
+    let p = u2p(a).cast_const();
+    let [rf, lv] = fd_batch(p, [FD_GROUPINGFUNC_REFS, FD_GROUPINGFUNC_AGGLEVELSUP]);
+    [rf, lv, 0, 0]
+}
+
+pub(crate) fn json_expr(a: u64) -> [u64; 4] {
+    let p = u2p(a).cast_const();
+    let [fe, ps, pv] = fd_batch(
+        p,
+        [
+            FD_JSONEXPR_FORMATTED_EXPR,
+            FD_JSONEXPR_PATH_SPEC,
+            FD_JSONEXPR_PASSING_VALUES,
+        ],
+    );
+    [fe, ps, pv, 0]
+}
+
+pub(crate) fn json_defaults(a: u64) -> [u64; 4] {
+    let p = u2p(a).cast_const();
+    let [oe, oer] = fd_batch(p, [FD_JSONEXPR_ON_EMPTY, FD_JSONEXPR_ON_ERROR]);
+    [
+        u64::from(oe != 0),
+        if oe != 0 {
+            fd_get(u2p(oe), FD_JSONBEHAVIOR_EXPR)
+        } else {
+            0
+        },
+        u64::from(oer != 0),
+        if oer != 0 {
+            fd_get(u2p(oer), FD_JSONBEHAVIOR_EXPR)
+        } else {
+            0
+        },
+    ]
+}
+
+pub(crate) fn range_function(a: u64) -> [u64; 4] {
+    let p = u2p(a).cast_const();
+    [fd_get(p, FD_RANGETBLFUNCTION_FUNCEXPR), 0, 0, 0]
+}
+
+pub(crate) fn alternative_plans(a: u64) -> [u64; 4] {
+    let p = u2p(a).cast_const();
+    [fd_get(p, FD_ALTERNATIVESUBPLAN_SUBPLANS), 0, 0, 0]
+}
+
+pub(crate) fn planner_param(a: u64) -> [u64; 4] {
+    let p = u2p(a).cast_const();
+    [fd_get(p, FD_PLANNERPARAMITEM_PARAMID), 0, 0, 0]
+}
+
+pub(crate) fn string_value(a: u64) -> [u64; 4] {
+    let p = u2p(a).cast_const();
+    [inspect::string_value(p.cast_mut()), 0, 0, 0]
+}
+
+pub(crate) fn group_having(a: u64) -> [u64; 4] {
+    let p = u2p(a).cast_const();
+    [fd_get(p, FD_GROUPPATHEXTRADATA_HAVINGQUAL), 0, 0, 0]
+}
+
+pub(crate) fn equivalence_class(a: u64) -> [u64; 4] {
+    let p = u2p(a).cast_const();
+    let [hc, hv, opf, co, ms] = fd_batch(
+        p,
+        [
+            FD_EQUIVALENCECLASS_EC_HAS_CONST,
+            FD_EQUIVALENCECLASS_EC_HAS_VOLATILE,
+            FD_EQUIVALENCECLASS_EC_OPFAMILIES,
+            FD_EQUIVALENCECLASS_EC_COLLATION,
+            FD_EQUIVALENCECLASS_EC_MEMBERS,
+        ],
+    );
+    [u64::from(hc != 0) | (u64::from(hv != 0) << 1), opf, co, ms]
+}
+
+pub(crate) fn class_relids(a: u64) -> [u64; 4] {
+    let p = u2p(a).cast_const();
+    [fd_get(p, FD_EQUIVALENCECLASS_EC_RELIDS), 0, 0, 0]
+}
+
+pub(crate) fn member(a: u64) -> [u64; 4] {
+    let p = u2p(a).cast_const();
+    fd_batch(
+        p,
+        [
+            FD_EQUIVALENCEMEMBER_EM_EXPR,
+            FD_EQUIVALENCEMEMBER_EM_DATATYPE,
+            FD_EQUIVALENCEMEMBER_EM_IS_CHILD,
+            FD_EQUIVALENCEMEMBER_EM_RELIDS,
+        ],
+    )
+}
+
+pub(crate) fn pathkey(a: u64) -> [u64; 4] {
+    let p = u2p(a).cast_const();
+    let [opf, nf, ec] = fd_batch(
+        p,
+        [
+            FD_PATHKEY_PK_OPFAMILY,
+            FD_PATHKEY_PK_NULLS_FIRST,
+            FD_PATHKEY_PK_ECLASS,
+        ],
+    );
+    let [co, ms] = fd_batch(
+        u2p(ec),
+        [
+            FD_EQUIVALENCECLASS_EC_COLLATION,
+            FD_EQUIVALENCECLASS_EC_MEMBERS,
+        ],
+    );
+    [opf | (u64::from(nf != 0) << 32), co, ms, ec]
+}
+
+pub(crate) fn append_relation(a: u64) -> [u64; 4] {
+    let p = u2p(a).cast_const();
+    let [pr, cr, tv] = fd_batch(
+        p,
+        [
+            FD_APPENDRELINFO_PARENT_RELID,
+            FD_APPENDRELINFO_CHILD_RELID,
+            FD_APPENDRELINFO_TRANSLATED_VARS,
+        ],
+    );
+    [pr, cr, tv, 0]
+}
+
+pub(crate) fn index(node: *const sift_abi::HostIndexOptInfo) -> [u64; 4] {
+    let p = node.cast();
+    let [oid, am, nc, nkc, po, uq, im, hy] = fd_batch(
+        p,
+        [
+            FD_INDEXOPTINFO_INDEXOID,
+            FD_INDEXOPTINFO_RELAM,
+            FD_INDEXOPTINFO_NCOLUMNS,
+            FD_INDEXOPTINFO_NKEYCOLUMNS,
+            FD_INDEXOPTINFO_PREDOK,
+            FD_INDEXOPTINFO_UNIQUE,
+            FD_INDEXOPTINFO_IMMEDIATE,
+            FD_INDEXOPTINFO_HYPOTHETICAL,
+        ],
+    );
+    let [sa, ip, pd] = fd_batch(
+        p,
+        [
+            FD_INDEXOPTINFO_AMSEARCHARRAY,
+            FD_INDEXOPTINFO_INDEXPRS,
+            FD_INDEXOPTINFO_INDPRED,
+        ],
+    );
+    [
+        oid | (am << 32),
+        (nc & 0xFFFF)
+            | ((nkc & 0xFFFF) << 16)
+            | (u64::from(po != 0) << 32)
+            | (u64::from(uq != 0) << 33)
+            | (u64::from(im != 0) << 34)
+            | (u64::from(hy != 0) << 35)
+            | (u64::from(sa != 0) << 36),
+        ip,
+        pd,
+    ]
+}
+
+pub(crate) fn index_columns(node: *const sift_abi::HostIndexOptInfo) -> [u64; 4] {
+    let p = node.cast();
+    fd_batch(
+        p,
+        [
+            FD_INDEXOPTINFO_INDEXKEYS,
+            FD_INDEXOPTINFO_OPFAMILY,
+            FD_INDEXOPTINFO_OPCINTYPE,
+            FD_INDEXOPTINFO_INDEXCOLLATIONS,
+        ],
+    )
+}
+
+pub(crate) fn plan(node: *const sift_pg_sys::Plan) -> [u64; 4] {
+    let p = node.cast();
+    fd_batch(
+        p,
+        [
+            FD_PLAN_LEFTTREE,
+            FD_PLAN_RIGHTTREE,
+            FD_PLAN_QUAL,
+            FD_PLAN_EXTPARAM,
+        ],
+    )
+}
+
+pub(crate) fn scan(node: *const sift_pg_sys::Plan) -> [u64; 4] {
+    let p = node.cast();
+    let (_, _, pt, _, _) = node_tags(p, false);
+    let rid = fd_get(p, FD_SCAN_SCANRELID);
+    let ch = match pt {
+        20 => fd_get(p, FD_CUSTOMSCAN_CUSTOM_PLANS),
+        21 => fd_get(p, FD_APPEND_APPENDPLANS),
+        22 => fd_get(p, FD_MERGEAPPEND_MERGEPLANS),
+        _ => 0,
+    };
+    let sq = if pt == 7 {
+        fd_get(p, FD_SUBQUERYSCAN_SUBPLAN)
+    } else {
+        0
+    };
+    [rid, ch, sq, 0]
+}
+
+pub(crate) fn planned_statement(a: u64) -> [u64; 4] {
+    let p = u2p(a).cast_const();
+    let [pt, sp, rt] = fd_batch(
+        p,
+        [
+            FD_PLANNEDSTMT_PLANTREE,
+            FD_PLANNEDSTMT_SUBPLANS,
+            FD_PLANNEDSTMT_RTABLE,
+        ],
+    );
+    [pt, sp, rt, 0]
+}
+
+pub(crate) fn table(a: u64) -> [u64; 4] {
+    let p = u2p(a).cast_const();
+    let rel = inspect::relation_info(p);
+    [rel.natts, rel.generated, rel.options, rel.size]
+}
+
+pub(crate) fn store_ops(node: *const sift_pg_agg_exec::abi::win_topn::CSiftStoreOps) -> [u64; 4] {
+    let p = node.cast();
+    fd_batch(
+        p,
+        [
+            FD_SIFTSTOREOPS_ZONE,
+            FD_SIFTSTOREOPS_ORDER,
+            FD_SIFTSTOREOPS_JSONB,
+            FD_SIFTSTOREOPS_SCOPE,
+        ],
+    )
+}
+
+pub(crate) fn features(node: *const sift_pg_agg_exec::abi::win_topn::CSiftStoreOps) -> [u64; 4] {
+    let features = inspect::features(node.cast());
+    [
+        features.zone,
+        features.order,
+        features.json & 0x1F,
+        features.scope & 3,
+    ]
+}
+
+pub(crate) fn schema(a: u64) -> [u64; 4] {
+    let p = u2p(a).cast_const();
+    let [nc, cn, cs] = fd_batch(
+        p,
+        [
+            FD_SIFTCOLSCHEMA_NCOLS,
+            FD_SIFTCOLSCHEMA_CONNECTED,
+            FD_SIFTCOLSCHEMA_COLS,
+        ],
+    );
+    [nc, cn, cs, 0]
+}
+
+pub(crate) fn column_relation(a: u64) -> [u64; 4] {
+    let p = u2p(a).cast_const();
+    let [sc, na] = fd_batch(p, [FD_SIFTCOLREL_SCHEMA, FD_SIFTCOLREL_NATTS]);
+    [sc, na, 0, 0]
+}
+
+pub(crate) fn range_prune(a: u64) -> [u64; 4] {
+    let p = u2p(a).cast_const();
+    [fd_get(p, FD_SIFTAGGAGGPRICE_RANGE_PRUNE), 0, 0, 0]
+}
+
+pub(crate) fn scope_route(a: u64) -> [u64; 4] {
+    let p = u2p(a).cast_const();
+    let [nx, ky, sm] = fd_batch(
+        p,
+        [
+            FD_SIFTAGGSCOPEROUTE_NEXT,
+            FD_SIFTAGGSCOPEROUTE_KEYS,
+            FD_SIFTAGGSCOPEROUTE_SUMMARY_OID,
+        ],
+    );
+    [nx, ky, sm, 0]
+}
+
+pub(crate) fn resolver(a: u64) -> [u64; 4] {
+    let p = u2p(a).cast_const();
+    let [co, cx, ao] = fd_batch(
+        p,
+        [
+            FD_SIFTAGGRESOLVER_COLUMN,
+            FD_SIFTAGGRESOLVER_CTX,
+            FD_SIFTAGGRESOLVER_ARITH_OK,
+        ],
+    );
+    [co, cx, ao, 0]
+}
+
+pub(crate) fn relation_source(a: u64) -> [u64; 4] {
+    let p = u2p(a).cast_const();
+    fd_batch(
+        p,
+        [
+            FD_SIFTAGGRELSOURCE_RELOID,
+            FD_SIFTAGGRELSOURCE_IS_TABLE,
+            FD_SIFTAGGRELSOURCE_IX,
+            FD_SIFTAGGRELSOURCE_PART_ATT,
+        ],
+    )
 }

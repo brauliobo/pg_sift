@@ -3,7 +3,7 @@ use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
 use sift_host::SiftError;
 use sift_pg_base::pg::frame::pg_rs_call;
-use sift_vec::cte_plan::pg::PgAstHost;
+use sift_vec::scope_plan::ScopeHost;
 pub const PG_LOCK_NO_LOCK: u64 = 0;
 pub const PG_LOCK_ACCESS_SHARE: u64 = 1;
 unsafe extern "C" {
@@ -70,7 +70,7 @@ impl<'a> PgScopeHost<'a> {
         f
     }
 }
-impl PgAstHost for PgScopeHost<'_> {
+impl ScopeHost for PgScopeHost<'_> {
     type Error = SiftError;
     #[inline]
     fn pg(&self, op: u32, a: u64, b: u64, c: i32) -> Result<[u64; 4], SiftError> {
@@ -92,7 +92,7 @@ impl PgAstHost for PgScopeHost<'_> {
 }
 #[derive(Debug)]
 pub struct PgOnlyHost;
-impl PgAstHost for PgOnlyHost {
+impl ScopeHost for PgOnlyHost {
     type Error = SiftError;
     #[inline]
     fn pg(&self, op: u32, a: u64, b: u64, c: i32) -> Result<[u64; 4], SiftError> {

@@ -2,7 +2,7 @@ use crate::guard::{opt_slice, opt_slice_mut};
 use core::ffi::{c_int, c_void};
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
-use sift_vec::cte_plan::pg::PgAstHost;
+use sift_vec::scope_plan::ScopeHost;
 pub type PgAstCb = unsafe extern "C" fn(
     ctx: *mut c_void,
     op: u32,
@@ -33,7 +33,7 @@ pub struct PgCallbackHost {
     pub pg_cb: PgAstCb,
     pub ext_cb: Option<PgExtCb>,
 }
-impl PgAstHost for PgCallbackHost {
+impl ScopeHost for PgCallbackHost {
     type Error = SiftError;
     fn pg(&self, op: u32, a: u64, b: u64, c: i32) -> Result<[u64; 4], Self::Error> {
         let mut out = [0u64; 4];

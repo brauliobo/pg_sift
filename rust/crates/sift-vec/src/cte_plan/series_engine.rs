@@ -2,18 +2,7 @@
 //! [`PgAstHost`] (`#![forbid(unsafe_code)]`).
 
 use crate::cte_plan::left_engine::run_rte_subquery;
-use crate::cte_plan::pg::EX_EQUAL;
-use crate::cte_plan::pg::EX_GET_TLE;
-use crate::cte_plan::pg::EX_MAY_RAISE;
-use crate::cte_plan::pg::EX_OUTER_REF;
-use crate::cte_plan::pg::EX_PULL_VARNOS;
-use crate::cte_plan::pg::EX_REPLACES;
-use crate::cte_plan::pg::EX_SORTS_RAISE;
-use crate::cte_plan::pg::EX_VOLATILE;
-use crate::cte_plan::pg::PG_FIELDS;
-use crate::cte_plan::pg::PG_RTE;
 use crate::cte_plan::pg::PgAstExt;
-use crate::cte_plan::pg::PgAstHost;
 use crate::cte_plan::pg::RF_HAS_SEC;
 use crate::cte_plan::pg::RF_LATERAL;
 use crate::cte_plan::pg::RF_SEC_BARRIER;
@@ -22,6 +11,7 @@ use crate::cte_plan::pg::TAG_CONST;
 use crate::cte_plan::pg::TAG_FUNC;
 use crate::cte_plan::pg::TAG_LIST;
 use crate::cte_plan::pg::TAG_VAR;
+use crate::cte_plan::pg::{CteRead, PgAstHost};
 use crate::cte_plan::series::eval_series_cmp_multi;
 use crate::cte_plan::series::eval_series_int;
 use crate::cte_plan::series::eval_series_numeric_p1;
@@ -51,11 +41,11 @@ fn add_distinct_const<H: PgAstHost>(
     vals: &mut Vec<u64>,
     folded: u64,
 ) -> Result<(), H::Error> {
-    if folded == 0 || h.tag(folded)? != TAG_CONST || h.pg(PG_FIELDS, folded, 0, 6)?[0] != 0 {
+    if folded == 0 || h.tag(folded)? != TAG_CONST || h.ast().const_fields(folded)?[0] != 0 {
         return Ok(());
     }
     for &prev in vals.iter() {
-        if h.expr_bool(EX_EQUAL, prev, folded)? {
+        if h.ast().equal(prev, folded)? {
             return Ok(());
         }
     }
@@ -73,9 +63,7 @@ pub(crate) fn run_simple_values_query<H: PgAstHost>(
         return Ok(false);
     }
     let qi = h.qinfo(q)?;
-    let bad = h.expr_bool(EX_VOLATILE, qi[3], 0)?
-        || h.expr_bool(EX_REPLACES, qi[3], 0)?
-        || h.expr_bool(EX_OUTER_REF, qi[3], 0)?;
+    let bad = h.ast().volatile(qi[3])? || h.ast().replaces(qi[3])? || h.ast().outer_ref(qi[3])?;
     Ok(simple_values_query_ok(qi[0], allow_srfs, bad))
 }
 
@@ -101,10 +89,10 @@ pub(crate) fn run_eval_series_row<H: PgAstHost>(
     let c0 = h.list_nth(args, 0)?;
     let c1 = h.list_nth(args, 1)?;
     let c2 = if na == 3 { h.list_nth(args, 2)? } else { 0 };
-    let f0 = h.pg(PG_FIELDS, c0, 0, 6)?;
-    let f1 = h.pg(PG_FIELDS, c1, 0, 6)?;
+    let f0 = h.ast().const_fields(c0)?;
+    let f1 = h.ast().const_fields(c1)?;
     let f2 = if c2 != 0 {
-        h.pg(PG_FIELDS, c2, 0, 6)?
+        h.ast().const_fields(c2)?
     } else {
         [0; 4]
     };
@@ -259,7 +247,7 @@ fn eval_values_targetlist<H: PgAstHost>(
         let mut mrow = 0u64;
         for t in 0..ntl {
             let te = h.list_nth(tl, t)?;
-            let tf = h.pg(PG_FIELDS, te, 0, 4)?;
+            let tf = h.ast().target_fields(te)?;
             if tf[2] != 0 {
                 continue;
             }
@@ -268,7 +256,7 @@ fn eval_values_targetlist<H: PgAstHost>(
                 return Ok(0);
             }
             let fr = h.ext(SEXT_FOLD_VALUES, sr[1], 0, 0, &[], &[], &mut [])?;
-            if fr[0] == 0 || h.expr_bool(EX_MAY_RAISE, fr[1], 0)? {
+            if fr[0] == 0 || h.ast().may_raise(fr[1])? {
                 return Ok(0);
             }
             mrow = h.list_append(mrow, fr[1])?;
@@ -289,7 +277,7 @@ pub fn run_resolve_rte_values_rows<H: PgAstHost>(
     if depth >= 16 || q == 0 || rte == 0 {
         return Ok(0);
     }
-    let ri = h.pg(PG_RTE, rte, 0, 0)?;
+    let ri = h.ast().rte_fields(rte)?;
     let rf = ri[0];
     if (rf & (RF_HAS_SEC | RF_SEC_BARRIER | RF_LATERAL)) != 0 {
         return Ok(0);
@@ -297,9 +285,9 @@ pub fn run_resolve_rte_values_rows<H: PgAstHost>(
     if (rf & 0xF) == RK_VALUES {
         let vlists = ri[1];
         if vlists == 0
-            || h.expr_bool(EX_VOLATILE, vlists, 0)?
-            || h.expr_bool(EX_REPLACES, vlists, 0)?
-            || h.expr_bool(EX_OUTER_REF, vlists, 0)?
+            || h.ast().volatile(vlists)?
+            || h.ast().replaces(vlists)?
+            || h.ast().outer_ref(vlists)?
         {
             return Ok(0);
         }
@@ -332,12 +320,12 @@ pub fn run_resolve_rte_values_rows<H: PgAstHost>(
         return Ok(0);
     }
     let cq2 = h.qinfo2(cq)?;
-    if cq2[3] != 0 && h.expr_bool(EX_SORTS_RAISE, cq, 0)? {
+    if cq2[3] != 0 && h.ast().sorts_raise(cq)? {
         return Ok(0);
     }
     let cqi = h.qinfo(cq)?;
-    let fl = h.pg(PG_FIELDS, cqi[2], 0, 1)?[0];
-    let crti = h.pg(PG_FIELDS, h.list_nth(fl, 0)?, 0, 0)?[0] as i32;
+    let fl = h.ast().from_fields(cqi[2])?[0];
+    let crti = h.ast().range_ref(h.list_nth(fl, 0)?)?;
     if crti < 1 || crti > h.list_len(cqi[1])? {
         return Ok(0);
     }
@@ -364,8 +352,8 @@ pub fn run_values_query_inspect<H: PgAstHost>(
         return Ok((false, false, false));
     }
     let qi = h.qinfo(q)?;
-    let fl = h.pg(PG_FIELDS, qi[2], 0, 1)?[0];
-    let rti = h.pg(PG_FIELDS, h.list_nth(fl, 0)?, 0, 0)?[0] as i32;
+    let fl = h.ast().from_fields(qi[2])?[0];
+    let rti = h.ast().range_ref(h.list_nth(fl, 0)?)?;
     if rti < 1 || rti > h.list_len(qi[1])? {
         return Ok((false, false, false));
     }
@@ -383,7 +371,7 @@ pub fn run_values_query_inspect<H: PgAstHost>(
         return Ok((false, false, false));
     }
     let mut all_quiet = true;
-    if h.qinfo2(q)?[3] != 0 && h.expr_bool(EX_SORTS_RAISE, q, 0)? {
+    if h.qinfo2(q)?[3] != 0 && h.ast().sorts_raise(q)? {
         all_quiet = false;
     }
     let mut multi_ok = want_multi && !tracked_atts.is_empty();
@@ -393,7 +381,7 @@ pub fn run_values_query_inspect<H: PgAstHost>(
     let mut vals: Vec<Vec<u64>> = vec![Vec::new(); ntracked];
     if multi_ok {
         for (idx, &att) in tracked_atts.iter().enumerate() {
-            let te = h.expr_u64(EX_GET_TLE, qi[3], att as u64)?;
+            let te = h.ast().get_tle(qi[3], att as u64)?;
             let ft = h.ext(SEXT_FOLD_TARGET, te, values_rows, rti, &[0], &[], &mut [])?;
             if ft[0] == 0 {
                 return Ok((false, false, false));
@@ -410,7 +398,7 @@ pub fn run_values_query_inspect<H: PgAstHost>(
     let nrows = h.list_len(values_rows)?;
     let ntl = h.list_len(qi[3])?;
     let series_ff = if series_fn != 0 {
-        h.pg(PG_FIELDS, series_fn, 0, 9)?
+        h.ast().function_fields(series_fn)?
     } else {
         [0; 4]
     };
@@ -455,7 +443,7 @@ pub fn run_values_query_inspect<H: PgAstHost>(
         }
         for ti in 0..ntl {
             let te = h.list_nth(qi[3], ti)?;
-            let expr = h.pg(PG_FIELDS, te, 0, 4)?[0];
+            let expr = h.ast().target_fields(te)?[0];
             let has_s =
                 series_fn != 0 && h.ext(SEXT_FIND_SRF, expr, 0, 0, &[], &[], &mut [])?[0] > 0;
             if has_s {
@@ -465,7 +453,7 @@ pub fn run_values_query_inspect<H: PgAstHost>(
                 if sr[0] == 0 {
                     all_quiet = false;
                 } else if let Some(folded) = h.fold_spine(sr[1])? {
-                    if h.expr_bool(EX_MAY_RAISE, folded, 0)? {
+                    if h.ast().may_raise(folded)? {
                         all_quiet = false;
                     }
                 } else {
@@ -480,7 +468,7 @@ pub fn run_values_query_inspect<H: PgAstHost>(
                 if fr[0] == 0 {
                     return Ok((false, false, false));
                 }
-                if h.expr_bool(EX_MAY_RAISE, fr[1], 0)? {
+                if h.ast().may_raise(fr[1])? {
                     all_quiet = false;
                 }
             }
@@ -497,7 +485,7 @@ pub fn run_values_query_inspect<H: PgAstHost>(
                     1
                 };
                 for pass in 0..npass {
-                    let mut expr = h.pg(PG_FIELDS, tes[i], 0, 4)?[0];
+                    let mut expr = h.ast().target_fields(tes[i])?[0];
                     if is_srf[i] != 0 {
                         let repl = if pass == 0 { first } else { second };
                         if repl == 0 {
@@ -513,7 +501,7 @@ pub fn run_values_query_inspect<H: PgAstHost>(
                         break;
                     }
                     let fr = h.ext(SEXT_FOLD_VALUES, sr[1], 0, 0, &[], &[], &mut [])?;
-                    if fr[0] == 0 || h.expr_bool(EX_MAY_RAISE, fr[1], 0)? {
+                    if fr[0] == 0 || h.ast().may_raise(fr[1])? {
                         multi_ok = false;
                         break;
                     }
@@ -543,7 +531,7 @@ fn fold_target_and_check_ref<H: PgAstHost>(
     rti: i32,
     fn_varno: i32,
 ) -> Result<Option<(u64, u64, bool)>, H::Error> {
-    let te = h.expr_u64(EX_GET_TLE, tl, att as u64)?;
+    let te = h.ast().get_tle(tl, att as u64)?;
     let ft = h.ext(
         SEXT_FOLD_TARGET,
         te,
@@ -556,7 +544,7 @@ fn fold_target_and_check_ref<H: PgAstHost>(
     if ft[0] == 0 {
         return Ok(None);
     }
-    let refs = h.expr_u64(EX_PULL_VARNOS, ft[1], 0)?;
+    let refs = h.ast().pull_varnos(ft[1])?;
     let has_fn = fn_varno != 0 && h.bms_has(refs, fn_varno)?;
     h.bms_free(refs)?;
     Ok(Some((te, ft[1], has_fn)))
@@ -580,7 +568,7 @@ pub fn run_series_column_ref<H: PgAstHost>(
 
 fn nonnull_series_col<H: PgAstHost>(h: &mut H, mut n: u64, rti: i32) -> Result<bool, H::Error> {
     if h.tag(n)? == TAG_FUNC {
-        let ff = h.pg(PG_FIELDS, n, 0, 9)?;
+        let ff = h.ast().function_fields(n)?;
         if h.ext(SEXT_IS_DATE_TS_FN, ff[1], 0, 0, &[], &[], &mut [])?[0] != 0 {
             n = h.list_nth(ff[0], 0)?;
         }
@@ -588,7 +576,7 @@ fn nonnull_series_col<H: PgAstHost>(h: &mut H, mut n: u64, rti: i32) -> Result<b
     if h.tag(n)? != TAG_VAR {
         return Ok(false);
     }
-    let vf = h.pg(PG_FIELDS, n, 0, 5)?;
+    let vf = h.ast().var_fields(n)?;
     Ok(vf[0] as i32 == rti && vf[1] as i32 == 1 && vf[2] == 0)
 }
 
@@ -608,12 +596,12 @@ pub fn run_series_multi_ok<H: PgAstHost>(
         return Ok(false);
     }
     let tl = h.qinfo(rq)?[3];
-    if h.expr_bool(EX_VOLATILE, values_lists, 0)?
-        || h.expr_bool(EX_REPLACES, values_lists, 0)?
-        || h.expr_bool(EX_OUTER_REF, values_lists, 0)?
-        || h.expr_bool(EX_VOLATILE, tl, 0)?
-        || h.expr_bool(EX_REPLACES, tl, 0)?
-        || h.expr_bool(EX_OUTER_REF, tl, 0)?
+    if h.ast().volatile(values_lists)?
+        || h.ast().replaces(values_lists)?
+        || h.ast().outer_ref(values_lists)?
+        || h.ast().volatile(tl)?
+        || h.ast().replaces(tl)?
+        || h.ast().outer_ref(tl)?
     {
         return Ok(false);
     }
@@ -646,7 +634,7 @@ pub fn run_series_multi_ok<H: PgAstHost>(
     let eval_target = if fn_expr != 0 {
         fn_expr
     } else {
-        h.pg(PG_FIELDS, rtf, 1, 9)?[0]
+        h.ast().range_function(rtf)?
     };
     let nrows = h.list_len(values_lists)?;
     let mut total = 0i32;
@@ -680,7 +668,7 @@ pub fn run_series_multi_ok<H: PgAstHost>(
             } else {
                 1
             };
-            let texpr = h.pg(PG_FIELDS, tes[i], 0, 4)?[0];
+            let texpr = h.ast().target_fields(tes[i])?[0];
             for pass in 0..npass {
                 let cval = if pass == 0 { c0 } else { c1 };
                 let fr = h.ext(

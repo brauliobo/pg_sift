@@ -11,10 +11,12 @@ use crate::plan::bridge::pg::{
 use crate::plan::bridge::pt::PlanRestHost;
 use crate::plan::bridge::rewrite::{p2u, u2p};
 use crate::plan::consts::{F_COUNT_ANY, SVD_NUM_EXPR};
+use crate::plan::host::client::read;
 use crate::plan::host::invoke;
-use crate::plan::host::rewrite::node_get;
-use crate::plan::host::rewrite::node_set::node_set;
+use crate::plan::host::rewrite as nodes;
+use crate::plan::host::rewrite::set;
 use crate::plan::host::rewrite::throwing::pg_try;
+use crate::plan::host::snapshot;
 use crate::plan::ir::extract_grain::{sift_agg_date_trunc_source, sift_agg_date_trunc_unit};
 use crate::plan::rewrites::planner::{derive_pack_rs, derive_unpack_rs, write_derive_rs};
 use crate::plan::s1::exports::{sift_agg_strip_zero_interval, sift_vn_derive_of};
@@ -36,7 +38,7 @@ fn int8_op(nm: &[u8], l: u64, r: u64, ret: u32) -> Result<u64, SiftError> {
         ],
     )?[0] as u32;
     let e = make_opclause(op, ret, l, r, 0)?;
-    node_set(22, e, 6, pg_try(70, &[u64::from(op)])?[0], 0);
+    set::operator_function(e, pg_try(70, &[u64::from(op)])?[0]);
     Ok(e)
 }
 struct RwState {
@@ -71,56 +73,40 @@ fn rw_ext_dispatch(
         601 => {
             let sum = copy_object(a)?;
             let cnt = copy_object(a)?;
-            node_set(
-                18,
+            set::agg_function(sum, u64::from(F_SUM_INT2), nodes::aggregate(sum)[0] >> 32);
+            set::agg_types(
                 sum,
-                3,
-                u64::from(F_SUM_INT2),
-                node_get(20, sum, 0)[0] >> 32,
-            );
-            node_set(
-                18,
-                sum,
-                4,
                 list_make1_oid(INT2OID)?,
-                node_get(20, sum, 1)[1],
+                nodes::aggregate_options(sum)[1],
             );
-            node_set(18, sum, 1, make_arg_list(copy_object(b)?)?, 0);
-            node_set(18, sum, 2, (-1i64) as u64, (-1i64) as u64);
-            node_set(18, cnt, 3, u64::from(F_COUNT_ANY), u64::from(INT8OID));
-            node_set(18, cnt, 6, u64::from(INT8OID), 0);
-            node_set(
-                18,
+            set::agg_args(sum, make_arg_list(copy_object(b)?)?);
+            set::agg_numbers(sum, (-1i64) as u64, (-1i64) as u64);
+            set::agg_function(cnt, u64::from(F_COUNT_ANY), u64::from(INT8OID));
+            set::agg_transition(cnt, u64::from(INT8OID), 0);
+            set::agg_types(
                 cnt,
-                4,
                 list_make1_oid(INT2OID)?,
-                node_get(20, cnt, 1)[1],
+                nodes::aggregate_options(cnt)[1],
             );
-            node_set(18, cnt, 1, make_arg_list(copy_object(b)?)?, 0);
-            node_set(18, cnt, 2, (-1i64) as u64, (-1i64) as u64);
+            set::agg_args(cnt, make_arg_list(copy_object(b)?)?);
+            set::agg_numbers(cnt, (-1i64) as u64, (-1i64) as u64);
             let w = crate::plan::host::pg::make_or_copy(12, core::ptr::null_mut())? as u64;
             let cx = crate::plan::host::pg::make_or_copy(11, core::ptr::null_mut())? as u64;
             let eq0 = int8_op(b"=\0", copy_object(cnt)?, make_int8_const(0)?, BOOLOID)?;
-            node_set(22, w, 4, eq0, make_null_const(INT8OID, -1, 0)?);
-            node_set(22, w, 24, (-1i64) as u64, 0);
+            set::when_results(w, eq0, make_null_const(INT8OID, -1, 0)?);
+            set::when_location(w, (-1i64) as u64);
             let mul = int8_op(b"*\0", make_int8_const(in_u64[0] as i64)?, cnt, INT8OID)?;
             let add = int8_op(b"+\0", sum, mul, INT8OID)?;
-            node_set(
-                22,
-                cx,
-                22,
-                u64::from(INT8OID),
-                ((-1i32) as u32 as u64) << 32,
-            );
-            node_set(22, cx, 23, list_make1(w)?, 0);
-            node_set(22, cx, 3, 0, add);
+            set::case_type(cx, u64::from(INT8OID), ((-1i32) as u32 as u64) << 32);
+            set::case_args(cx, list_make1(w)?);
+            set::case_results(cx, 0, add);
             out[0] = cx;
         }
         602 => match c {
             0 => {
-                let rel = node_get(47, a, 1000 + b)[0];
-                let ok = rel != 0 && ((node_get(48, rel, 0)[0] >> 24) & 0xFF) == 0;
-                let baserels = node_get(47, a, 1)[1];
+                let rel = nodes::simple_rel(a, b);
+                let ok = rel != 0 && ((nodes::relation(rel as *const _)[0] >> 24) & 0xFF) == 0;
+                let baserels = read::planner_baserels(a);
                 out = [
                     u64::from(ok),
                     rel,
@@ -129,35 +115,35 @@ fn rw_ext_dispatch(
                 ];
             }
             1 => {
-                let p0 = node_get(47, a, 0);
-                let eqc = node_get(47, a, 1)[0];
-                let gsets = node_get(1, p0[0], 1)[1];
+                let p0 = nodes::planner(a as *const _);
+                let eqc = read::planner_classes(a);
+                let gsets = read::query_grouping_sets(p0[0]);
                 out = [eqc, p0[2], gsets, 0];
             }
             2 => {
                 let rte = pg_try(116, &[b, a, 0, 0, 8])?[0];
-                out[0] = node_get(2, rte, 0)[1];
+                out[0] = nodes::rte(rte)[1];
             }
             _ => {
                 let att = in_i32[0] as i16;
-                let old_no = node_get(11, a, 0)[0];
-                node_set(19, a, 1, old_no, i64::from(att) as u64);
+                let old_no = read::var_no(a);
+                set::var_source(a, old_no, i64::from(att) as u64);
                 let t = pg_try(80, &[b, i64::from(att) as u64])?;
-                node_set(19, a, 4, t[0], (t[1] & 0xFFFF_FFFF) | (t[2] << 32));
+                set::var_type(a, t[0], (t[1] & 0xFFFF_FFFF) | (t[2] << 32));
             }
         },
         603 => {
             if c == 0 {
-                let r0 = node_get(48, a, 0);
+                let r0 = nodes::relation(a as *const _);
                 out = [r0[0] & 0xFFFF, r0[1], r0[2], r0[3]];
             } else {
-                let r1 = node_get(48, a, 1);
+                let r1 = nodes::relation_paths(a);
                 out = [r1[0], r1[1], 0, 0];
             }
         }
         604 => {
             if c == 0 {
-                let i0 = node_get(50, a, 0);
+                let i0 = nodes::index(a as *const _);
                 let nk = (i0[1] >> 16) & 0xFFFF;
                 let pred_ok = if i0[3] == 0 {
                     true
@@ -174,7 +160,7 @@ fn rw_ext_dispatch(
                 let nnd = pg_try(126, &[a, 0, 0, 5])?[0];
                 out = [u64::from(ok), nk, nnd, 0];
             } else {
-                let i1 = node_get(50, a, 1);
+                let i1 = nodes::index_columns(a as *const _);
                 unsafe {
                     out[0] = *u2p::<c_int>(i1[0]).add(b as usize) as u32 as u64;
                     out[1] = u64::from(*u2p::<u32>(i1[1]).add(b as usize));
@@ -184,11 +170,11 @@ fn rw_ext_dispatch(
         }
         605 => {
             if c == -1 {
-                let em = node_get(46, a, 2);
+                let em = nodes::member(a);
                 out[0] = u64::from(em[2] == 0 && bms_equal(em[3], b)?);
                 out[1] = em[0];
             } else {
-                let ec = node_get(46, a, 0);
+                let ec = nodes::equivalence_class(a);
                 let has_c = (ec[0] & 1) != 0;
                 let has_v = ((ec[0] >> 1) & 1) != 0;
                 let ok = has_c
@@ -201,22 +187,22 @@ fn rw_ext_dispatch(
         }
         606 => match c {
             0 => {
-                let tl = node_get(1, node_get(47, a, 0)[0], 0)[3];
-                let sg = node_get(29, b, 0);
+                let tl = read::query_target_list(read::planner_parse(a));
+                let sg = nodes::sort_group(b);
                 out = [pg_try(57, &[b, tl, 0, 0])?[0], sg[1], sg[0], 0];
             }
             1 => out[0] = u64::from(list_member_int(a, b as i32)?),
             _ => {
-                let dist = node_get(20, a, 1)[1];
+                let dist = nodes::aggregate_options(a)[1];
                 if list_len(dist) == 1 {
                     out[0] = 1;
-                    out[1] = node_get(29, list_nth(dist, 0)?, 0)[1];
+                    out[1] = nodes::sort_group(list_nth(dist, 0)?)[1];
                 }
             }
         },
         607 => {
             if c == 2 {
-                let r = node_get(44, a, 0);
+                let r = nodes::restriction(a);
                 let pushed = ((r[1] >> 1) & 1) != 0;
                 let ok = !pushed
                     && !bms_is_empty(r[2])
@@ -224,9 +210,9 @@ fn rw_ext_dispatch(
                     && tag_of(r[0]) == TAG_OPER_EXPR;
                 out = [u64::from(ok), r[0], 0, 0];
             } else if b == 0 {
-                out[0] = node_get(44, a, 0)[0];
+                out[0] = nodes::restriction(a)[0];
             } else {
-                out[0] = node_get(14, a, 0)[2] >> 32;
+                out[0] = nodes::operator(a)[2] >> 32;
             }
         }
         608 => {
@@ -237,7 +223,7 @@ fn rw_ext_dispatch(
                     unsafe { (*rc.src_out).typid = a as u32 };
                 }
             } else {
-                let rs = node_get(54, a, 6);
+                let rs = nodes::resolver(a);
                 let mut col = zero_col();
                 if invoke::bool_ptr_ptr_bool_ptr(u2p(rs[0]), rs[1], b, 0, p2u(&raw mut col))? != 0 {
                     let jf = i32::from(col.jtype)
@@ -276,15 +262,17 @@ fn rw_ext_dispatch(
             out[1] = us as u64;
         }
         610 => {
-            let enc = node_get(55, 0, 5);
-            let lim = node_get(55, 0, 2);
-            let arith = node_get(54, a, 6)[2] != 0;
-            let utf8 = enc[0] != 0;
+            let enc = snapshot::planner_constants().encoding;
+            let lim = snapshot::expression_limits();
+            let arith = nodes::resolver(a)[2] != 0;
+            let utf8 = enc & (1 << 16) != 0;
             out = [
-                u64::from(arith) | (u64::from(utf8) << 1) | (u64::from(utf8 || enc[1] == 1) << 2),
-                lim[0],
-                lim[1],
-                lim[2],
+                u64::from(arith)
+                    | (u64::from(utf8) << 1)
+                    | (u64::from(utf8 || (enc >> 24) & 0xff == 1) << 2),
+                lim.case_conds,
+                lim.arith_tokens,
+                lim.arith_stack,
             ];
         }
         611 => {
@@ -327,11 +315,11 @@ fn has_offset_sum_cand(n: u64) -> Result<bool, SiftError> {
         return Ok(false);
     }
     if tag_of(n) == TAG_AGGREF {
-        let a0 = node_get(20, n, 0);
-        let a1 = node_get(20, n, 1);
+        let a0 = nodes::aggregate(n);
+        let a1 = nodes::aggregate_options(n);
         if a0[3] == 0 && a1[2] == 0 && a1[1] == 0 && list_len(a0[2]) == 1 {
             let te = list_nth(a0[2], 0)?;
-            if tag_of(node_get(28, te, 0)[0]) == TAG_OPER_EXPR {
+            if tag_of(read::tle_expr(te)) == TAG_OPER_EXPR {
                 return Ok(true);
             }
         }

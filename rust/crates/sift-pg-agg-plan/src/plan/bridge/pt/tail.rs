@@ -32,7 +32,7 @@ impl sift_cost::plan_tail::host::PlanTailHost for PtRestHost<'_> {
             n = node_tags(u2p(n), true).4 as u64;
         } else if b == 2 || b == 3 {
             while n != 0 && tag_of(n) == TAG_RELABEL {
-                let rl = node_get(32, n, 0);
+                let rl = nodes::relabel(n);
                 let arg = rl[0];
                 if b == 2 {
                     let (at, atm, _) = expr_type_mod_coll(arg)?;
@@ -50,11 +50,26 @@ impl sift_cost::plan_tail::host::PlanTailHost for PtRestHost<'_> {
         }
         Ok((tag_of(n), n))
     }
-    fn read_query(&self, q: u64, part: i32) -> Result<[u64; 4], Self::Error> {
-        Ok(get_query_rte(1, u2p(q), part as u64))
+    fn read_query(&self, a: u64) -> Result<[u64; 4], Self::Error> {
+        Ok(nodes::query(a))
     }
-    fn read_rte(&self, rte: u64, part: i32) -> Result<[u64; 4], Self::Error> {
-        Ok(get_query_rte(2, u2p(rte), part as u64))
+    fn read_grouping(&self, a: u64) -> Result<[u64; 4], Self::Error> {
+        Ok(nodes::grouping(a))
+    }
+    fn read_ordering(&self, a: u64) -> Result<[u64; 4], Self::Error> {
+        Ok(nodes::ordering(a))
+    }
+    fn read_dependencies(&self, a: u64) -> Result<[u64; 4], Self::Error> {
+        Ok(nodes::dependencies(a))
+    }
+    fn read_rte(&self, a: u64) -> Result<[u64; 4], Self::Error> {
+        Ok(nodes::rte(a))
+    }
+    fn read_rte_source(&self, a: u64) -> Result<[u64; 4], Self::Error> {
+        Ok(nodes::rte_source(a))
+    }
+    fn read_rte_join(&self, a: u64) -> Result<[u64; 4], Self::Error> {
+        Ok(nodes::rte_join(a))
     }
     fn walk_children(
         &self,
@@ -111,8 +126,8 @@ impl sift_cost::plan_tail::host::PlanTailHost for PtRestHost<'_> {
     fn build_booltest(&self, a: u64, b: u64) -> Result<u64, Self::Error> {
         Ok({
             let bt = pg::make_or_copy(10, core::ptr::null_mut())? as u64;
-            node_set(22, bt, 2, b, 0);
-            node_set(22, bt, 26, a, 0);
+            set::boolean_arg(bt, b);
+            set::boolean_test(bt, a);
             bt
         })
     }
@@ -122,8 +137,8 @@ impl sift_cost::plan_tail::host::PlanTailHost for PtRestHost<'_> {
     fn build_coalesce_zero(&self, a: u64) -> Result<u64, Self::Error> {
         Ok({
             let ce = pg::make_or_copy(13, core::ptr::null_mut())? as u64;
-            node_set(22, ce, 27, u64::from(INT8OID), 0);
-            node_set(22, ce, 15, list_make2(a, make_int8_const(0)?)?, 0);
+            set::coalesce_type(ce, u64::from(INT8OID), 0);
+            set::coalesce_args(ce, list_make2(a, make_int8_const(0)?)?);
             ce
         })
     }
@@ -156,7 +171,7 @@ impl sift_cost::plan_tail::host::PlanTailHost for PtRestHost<'_> {
         Ok({
             let opno = (a & 0xFFFF_FFFF) as u32;
             let oe = make_opclause(opno, BOOLOID, b, c, (a >> 32) as u32)?;
-            node_set(22, oe, 6, pg_try(70, &[u64::from(opno)])?[0], 0);
+            set::operator_function(oe, pg_try(70, &[u64::from(opno)])?[0]);
             oe
         })
     }
@@ -166,9 +181,9 @@ impl sift_cost::plan_tail::host::PlanTailHost for PtRestHost<'_> {
     fn build_sublink(&self, a: u64, b: u64, c: u64) -> Result<u64, Self::Error> {
         Ok({
             let sl = pg::make_or_copy(19, core::ptr::null_mut())? as u64;
-            node_set(16, sl, 0, a, 0);
-            node_set(16, sl, 1, c, b);
-            node_set(16, sl, 2, (-1i64) as u64, 0);
+            set::sublink_type(sl, a);
+            set::sublink_body(sl, c, b);
+            set::sublink_location(sl, (-1i64) as u64);
             sl
         })
     }
@@ -202,8 +217,8 @@ impl sift_cost::plan_tail::host::PlanTailHost for PtRestHost<'_> {
         Ok({
             let mut out = [0u64; 4];
             {
-                let a0 = node_get(20, a, 0);
-                let a1 = node_get(20, a, 1);
+                let a0 = nodes::aggregate(a);
+                let a1 = nodes::aggregate_options(a);
                 let lvl = a1[3] as u16 as u32;
                 let kind = ((a1[3] >> 32) & 0xFF) as u8;
                 if pt_is_plain_count_agg(lvl, kind, a0[0] as u32, (a0[0] >> 32) as u32) {
@@ -278,8 +293,8 @@ impl sift_cost::plan_tail::host::PlanTailHost for PtRestHost<'_> {
         Ok({
             let mut out = [0u64; 4];
             {
-                let ka = node_get(13, a, 0);
-                let kb = node_get(13, b, 0);
+                let ka = nodes::constant(a);
+                let kb = nodes::constant(b);
                 let byval = ((ka[2] >> 33) & 1) != 0;
                 let len = ((ka[2] >> 40) & 0xFFFF) as u16 as i16 as i64 as u64;
                 out[0] = pg_try(87, &[0, ka[3], kb[3], u64::from(byval), len])?[0];
@@ -638,192 +653,199 @@ impl sift_cost::plan_tail::host::PlanTailHost for PtRestHost<'_> {
         })
     }
     fn read_aggref(&self, a: u64) -> Result<[u64; 4], Self::Error> {
-        Ok(node_get(20, a, 0))
+        Ok(nodes::aggregate(a))
     }
     fn read_aggref2(&self, a: u64) -> Result<[u64; 4], Self::Error> {
-        Ok(node_get(20, a, 1))
+        Ok(nodes::aggregate_options(a))
     }
     fn read_args(&self, a: u64) -> Result<[u64; 4], Self::Error> {
-        Ok(node_get(35, a, 0))
+        Ok(nodes::arguments(a))
     }
     fn read_bool(&self, a: u64) -> Result<[u64; 4], Self::Error> {
-        Ok(node_get(16, a, 0))
+        Ok(nodes::boolean(a))
     }
     fn read_booltest(&self, a: u64) -> Result<[u64; 4], Self::Error> {
-        Ok(node_get(17, a, 0))
+        Ok(nodes::boolean_test(a))
     }
     fn read_case(&self, a: u64) -> Result<[u64; 4], Self::Error> {
-        Ok(node_get(33, a, 0))
+        Ok(nodes::case_expr(a))
     }
     fn read_casewhen(&self, a: u64) -> Result<[u64; 4], Self::Error> {
-        Ok(node_get(34, a, 0))
+        Ok(nodes::case_when(a))
     }
     fn read_const(&self, a: u64) -> Result<[u64; 4], Self::Error> {
-        Ok(node_get(13, a, 0))
+        Ok(nodes::constant(a))
     }
     fn read_cte(&self, a: u64) -> Result<[u64; 4], Self::Error> {
-        Ok(node_get(30, a, 0))
+        Ok(nodes::cte(a))
     }
     fn read_dist_saop(&self, a: u64) -> Result<[u64; 4], Self::Error> {
-        Ok(node_get(36, a, 0))
+        Ok(nodes::comparison(a))
     }
     fn read_from(&self, a: u64) -> Result<[u64; 4], Self::Error> {
-        Ok(node_get(24, a, 0))
+        Ok(nodes::from(a))
     }
     fn read_func(&self, a: u64) -> Result<[u64; 4], Self::Error> {
-        Ok(node_get(15, a, 0))
+        Ok(nodes::function(a))
     }
     fn read_interval(&self, a: u64) -> Result<[u64; 4], Self::Error> {
-        Ok(node_get(41, a, 0))
+        Ok(nodes::interval(a))
     }
     fn read_join(&self, a: u64) -> Result<[u64; 4], Self::Error> {
         Ok({
-            let j = node_get(23, a, 0);
+            let j = nodes::join(a);
             [j[0] & 0xFFFF_FFFF, j[1], j[2], j[3]]
         })
     }
     fn read_nulltest(&self, a: u64) -> Result<[u64; 4], Self::Error> {
-        Ok(node_get(18, a, 0))
+        Ok(nodes::null_test(a))
     }
     fn read_op(&self, a: u64) -> Result<[u64; 4], Self::Error> {
-        Ok(node_get(14, a, 0))
+        Ok(nodes::operator(a))
     }
     fn read_op_flags(&self, a: u64) -> Result<[u64; 4], Self::Error> {
-        Ok([node_get(14, a, 1)[3], 0, 0, 0])
+        Ok([read::op_retset(a), 0, 0, 0])
     }
     fn read_param(&self, a: u64) -> Result<[u64; 4], Self::Error> {
-        Ok(node_get(31, a, 0))
+        Ok(nodes::parameter(a))
     }
     fn read_phv(&self, a: u64) -> Result<[u64; 4], Self::Error> {
-        Ok(node_get(38, a, 0))
+        Ok(nodes::placeholder(a))
     }
     fn read_relabel(&self, a: u64) -> Result<[u64; 4], Self::Error> {
-        Ok(node_get(32, a, 0))
+        Ok(nodes::relabel(a))
     }
     fn read_rinfo(&self, a: u64) -> Result<[u64; 4], Self::Error> {
         Ok({
-            let r = node_get(44, a, 0);
+            let r = nodes::restriction(a);
             [r[0], r[1] & 1, 0, 0]
         })
     }
     fn read_rowcmp(&self, a: u64) -> Result<[u64; 4], Self::Error> {
-        Ok(node_get(37, a, 0))
+        Ok(nodes::row_compare(a))
     }
     fn read_rowcmp_coll(&self, a: u64) -> Result<[u64; 4], Self::Error> {
-        Ok(node_get(37, a, 1))
+        Ok(nodes::row_collations(a))
     }
     fn read_rtref(&self, a: u64) -> Result<[u64; 4], Self::Error> {
-        Ok(node_get(25, a, 0))
+        Ok([read::range_index(a), 0, 0, 0])
     }
     fn read_setop(&self, a: u64) -> Result<[u64; 4], Self::Error> {
-        Ok(node_get(26, a, 0))
+        Ok(nodes::set_operation(a))
     }
     fn read_setop2(&self, a: u64) -> Result<[u64; 4], Self::Error> {
-        Ok(node_get(26, a, 1))
+        Ok(nodes::set_columns(a))
     }
     fn read_sgc(&self, a: u64) -> Result<[u64; 4], Self::Error> {
-        Ok(node_get(29, a, 0))
+        Ok(nodes::sort_group(a))
     }
     fn read_sjinfo(&self, a: u64) -> Result<[u64; 4], Self::Error> {
-        Ok(node_get(43, a, 0))
+        Ok(nodes::special_join(a))
     }
     fn read_sublink(&self, a: u64) -> Result<[u64; 4], Self::Error> {
-        Ok(node_get(19, a, 0))
+        Ok(nodes::sublink(a))
     }
     fn read_subplan(&self, a: u64) -> Result<[u64; 4], Self::Error> {
-        Ok(node_get(42, a, 0))
+        Ok(nodes::subplan(a))
     }
     fn read_subplan_test(&self, a: u64) -> Result<[u64; 4], Self::Error> {
-        Ok([node_get(42, a, 1)[0], 0, 0, 0])
+        Ok([nodes::subplan_inputs(a)[0], 0, 0, 0])
     }
     fn read_tle(&self, a: u64) -> Result<[u64; 4], Self::Error> {
-        Ok(node_get(28, a, 0))
+        Ok(nodes::target_entry(a))
     }
     fn read_var(&self, a: u64) -> Result<[u64; 4], Self::Error> {
-        Ok(node_get(11, a, 0))
+        Ok(nodes::var(a))
     }
     fn read_var2(&self, a: u64) -> Result<[u64; 4], Self::Error> {
-        Ok(node_get(11, a, 1))
+        Ok(nodes::var_source(a))
     }
-    fn read_winclause(&self, a: u64, b: u64) -> Result<[u64; 4], Self::Error> {
-        Ok(node_get(40, a, b))
+    fn read_window_clause(&self, a: u64) -> Result<[u64; 4], Self::Error> {
+        Ok(nodes::window_clause(a))
+    }
+    fn read_window_offsets(&self, a: u64) -> Result<[u64; 4], Self::Error> {
+        Ok(nodes::window_offsets(a))
     }
     fn read_winfunc(&self, a: u64) -> Result<[u64; 4], Self::Error> {
-        Ok(node_get(39, a, 0))
+        Ok(nodes::window_function(a))
     }
     fn set_agg_args(&self, a: u64, b: u64, c: u64) -> Result<(), Self::Error> {
         Ok({
             if c == 1 {
-                node_set(18, a, 2, (-1i64) as u64, (-1i64) as u64);
+                set::agg_numbers(a, (-1i64) as u64, (-1i64) as u64);
             } else {
-                node_set(18, a, 1, make_arg_list(b)?, 0);
+                set::agg_args(a, make_arg_list(b)?);
             }
         })
     }
     fn set_agg_filter(&self, a: u64, b: u64, _c: u64) -> Result<(), Self::Error> {
-        Ok(node_set(18, a, 0, b, 0))
+        Ok(set::agg_filter(a, b))
     }
     fn set_cte_query(&self, a: u64, b: u64) -> Result<(), Self::Error> {
-        Ok(node_set(17, a, 0, b, 0))
+        Ok(set::cte_query(a, b))
     }
     fn set_join_larg(&self, a: u64, b: u64, c: u64) -> Result<(), Self::Error> {
-        Ok(node_set(21, a, 3, b, c))
+        Ok(set::join_args(a, b, c))
     }
     fn set_join_quals(&self, a: u64, b: u64, c: u64) -> Result<(), Self::Error> {
-        Ok(node_set(21, a, if c == 1 { 0 } else { 2 }, b, 0))
+        Ok(if c == 1 {
+            set::from_quals(a, b)
+        } else {
+            set::join_quals(a, b)
+        })
     }
     fn set_op_args(&self, a: u64, b: u64) -> Result<(), Self::Error> {
-        Ok(node_set(22, a, 5, b, 0))
+        Ok(set::operator_args(a, b, 0))
     }
     fn set_phv_clear_nulling(&self, a: u64) -> Result<(), Self::Error> {
-        Ok(node_set(20, a, 0, 0, 0))
+        Ok(set::placeholder(a, 0, 0))
     }
     fn set_q_flags(&self, a: u64, b: u64, c: u64) -> Result<(), Self::Error> {
         Ok({
             if b == 2 {
-                node_set(1, a, 5, 1, c);
+                set::has_aggs(a, c);
             } else if b == 4 {
-                node_set(1, a, 5, 2, c);
+                set::has_sublinks(a, c);
             }
         })
     }
     fn set_q_fromlist(&self, a: u64, b: u64) -> Result<(), Self::Error> {
-        Ok(node_set(1, a, 6, b, 0))
+        Ok(set::from_list(a, b))
     }
     fn set_q_having(&self, a: u64, b: u64) -> Result<(), Self::Error> {
-        Ok(node_set(1, a, 1, b, 0))
+        Ok(set::having(a, b))
     }
     fn set_q_quals(&self, a: u64, b: u64) -> Result<(), Self::Error> {
-        Ok(node_set(1, a, 0, b, 0))
+        Ok(set::query_quals(a, b))
     }
     fn set_q_rtable(&self, a: u64, b: u64) -> Result<(), Self::Error> {
-        Ok(node_set(1, a, 4, b, 0))
+        Ok(set::rtable(a, b))
     }
     fn set_q_setop(&self, a: u64, b: u64) -> Result<(), Self::Error> {
-        Ok(node_set(1, a, 3, b, 0))
+        Ok(set::set_operations(a, b))
     }
     fn set_q_tlist(&self, a: u64, b: u64) -> Result<(), Self::Error> {
-        Ok(node_set(1, a, 2, b, 0))
+        Ok(set::target_list(a, b))
     }
     fn set_rte_groupexprs(&self, a: u64, b: u64) -> Result<(), Self::Error> {
-        Ok(node_set(15, a, 2, b, 0))
+        Ok(set::group_exprs(a, b))
     }
     fn set_rte_subq(&self, a: u64, b: u64) -> Result<(), Self::Error> {
-        Ok(node_set(15, a, 1, b, 0))
+        Ok(set::subquery(a, b))
     }
     fn set_sl_fields(&self, a: u64, b: u64, c: u64) -> Result<(), Self::Error> {
         Ok({
             if (b >> 32) == 1 {
-                node_set(16, a, 0, if (b & 0xFF) == 2 { 2 } else { 0 }, 0);
-                let sub = node_get(19, a, 0)[2];
-                node_set(16, a, 1, sub, c);
+                set::sublink_type(a, if (b & 0xFF) == 2 { 2 } else { 0 });
+                let sub = read::sublink_select(a);
+                set::sublink_body(a, sub, c);
             } else if b <= 5 {
                 if b == 0 || b == 2 {
-                    node_set(16, a, 0, b, 0);
+                    set::sublink_type(a, b);
                 }
-                node_set(16, a, 2, c, 0);
+                set::sublink_location(a, c);
             } else {
-                node_set(16, a, 1, b, c);
+                set::sublink_body(a, b, c);
             }
         })
     }
@@ -831,20 +853,20 @@ impl sift_cost::plan_tail::host::PlanTailHost for PtRestHost<'_> {
         Ok({
             let t = tag_of(a);
             if t == TAG_TARGET_ENTRY {
-                node_set(22, a, 0, b, 0);
+                set::target_expr(a, b);
             } else if t == TAG_BOOL_TEST {
-                node_set(22, a, 2, b, 0);
+                set::boolean_arg(a, b);
             } else if t == TAG_CASE_EXPR {
-                node_set(22, a, 3, b, c);
+                set::case_results(a, b, c);
             } else if t == TAG_CASE_WHEN {
-                node_set(22, a, 4, b, c);
+                set::when_results(a, b, c);
             }
         })
     }
     fn set_var_no_att(&self, a: u64, b: u64, c: u64) -> Result<(), Self::Error> {
-        Ok(node_set(19, a, 1, b, c))
+        Ok(set::var_source(a, b, c))
     }
     fn set_var_nulling(&self, a: u64, b: u64) -> Result<(), Self::Error> {
-        Ok(node_set(19, a, 0, b, 0))
+        Ok(set::var_nulling(a, b))
     }
 }

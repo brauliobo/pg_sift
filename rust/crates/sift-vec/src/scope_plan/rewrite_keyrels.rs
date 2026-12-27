@@ -4,7 +4,7 @@
 use sift_abi::pg::ARRAY_SUBLINK;
 use std::collections::HashSet;
 
-use crate::cte_plan::pg::PgAstHost;
+use crate::scope_plan::ScopeHost;
 
 use crate::scope_plan::SE_ANDS_EXPLICIT;
 use crate::scope_plan::SE_ANDS_IMPLICIT;
@@ -113,7 +113,7 @@ pub(crate) const HO_PLAN_STEP: u32 = 300;
 pub(crate) const HO_COLLECT_SCOPE_RELS: u32 = 301;
 pub(crate) const HO_SUBLINK_IN_PLAN: u32 = 303;
 
-fn plain_subselect<H: PgAstHost>(h: &H, q: u64) -> Result<bool, H::Error> {
+fn plain_subselect<H: ScopeHost>(h: &H, q: u64) -> Result<bool, H::Error> {
     if q == 0 {
         return Ok(false);
     }
@@ -138,7 +138,7 @@ fn plain_subselect<H: PgAstHost>(h: &H, q: u64) -> Result<bool, H::Error> {
     Ok(!h.sexpr_bool(SE_CONTAIN_VARS_LVL1, q, 0)? && !h.sexpr_bool(SE_CONTAIN_VOLATILE, q, 0)?)
 }
 
-fn output_of<H: PgAstHost>(h: &H, q: u64) -> Result<u64, H::Error> {
+fn output_of<H: ScopeHost>(h: &H, q: u64) -> Result<u64, H::Error> {
     let tlist = h.squery(q, 0)?[3];
     let nt = h.slist_len(tlist)?;
     for i in 0..nt {
@@ -150,7 +150,7 @@ fn output_of<H: PgAstHost>(h: &H, q: u64) -> Result<u64, H::Error> {
     Ok(0)
 }
 
-fn key_column<H: PgAstHost>(
+fn key_column<H: ScopeHost>(
     h: &H,
     key_pairs: &[(u32, i32)],
     q: u64,
@@ -211,7 +211,7 @@ fn key_column<H: PgAstHost>(
 }
 
 /// Matches `sift_agg_scope_rewrite` in `src/agg/scope/rewrite.c`.
-pub fn run_scope_rewrite<H: PgAstHost>(h: &H, root_q: u64) -> Result<bool, H::Error> {
+pub fn run_scope_rewrite<H: ScopeHost>(h: &H, root_q: u64) -> Result<bool, H::Error> {
     let col = h.ext0(RW_COLLECT_SCOPES, root_q, 0, 0)?;
     let (key_rel_list, key_att_list, rels_list) = (col[0], col[1], col[2]);
     if rels_list == 0 {
@@ -313,7 +313,7 @@ pub fn run_scope_rewrite<H: PgAstHost>(h: &H, root_q: u64) -> Result<bool, H::Er
 pub(crate) type KeySideOut = (u64, u64, u64, u64);
 
 /// Matches `side_of` + `side_is_tree` + `side_outputs_ok` in `src/agg/scope/key_rels.c`.
-pub(crate) fn run_key_rels_side<H: PgAstHost>(
+pub(crate) fn run_key_rels_side<H: ScopeHost>(
     h: &H,
     root: u64,
     fact_rti: i32,
@@ -481,7 +481,7 @@ pub(crate) fn run_key_rels_side<H: PgAstHost>(
 }
 
 /// Matches `sift_agg_scope_try_key_rels` outer loop.
-pub fn run_try_key_rels<H: PgAstHost>(
+pub fn run_try_key_rels<H: ScopeHost>(
     h: &H,
     root: u64,
     rels: u64,
@@ -532,7 +532,7 @@ pub fn run_try_key_rels<H: PgAstHost>(
     Ok(false)
 }
 
-fn walk_plan_tree<H: PgAstHost, T, F>(
+fn walk_plan_tree<H: ScopeHost, T, F>(
     h: &H,
     seeds: &[u64],
     mut visit: F,
@@ -566,7 +566,7 @@ where
 /// Matches `plan_has` + `stmt_has` in `src/agg/scope/host.c`.
 ///
 /// `test_kind`: `0` = `reads_scope`, `1` = `sift_is_scope_scan`, `2` = `sift_is_agg_scan_excl_join_filter`.
-pub fn run_stmt_has<H: PgAstHost>(h: &H, ps: u64, test_kind: i32) -> Result<bool, H::Error> {
+pub fn run_stmt_has<H: ScopeHost>(h: &H, ps: u64, test_kind: i32) -> Result<bool, H::Error> {
     let info = h.ext0(HO_PLAN_STEP, ps, 0, 0)?;
     let mut seeds = vec![info[0]];
     let ns = h.slist_len(info[1])?;
@@ -580,7 +580,7 @@ pub fn run_stmt_has<H: PgAstHost>(h: &H, ps: u64, test_kind: i32) -> Result<bool
     .is_some())
 }
 
-fn plan_scans_scope<H: PgAstHost>(
+fn plan_scans_scope<H: ScopeHost>(
     h: &H,
     ps: u64,
     rels: u64,
@@ -593,7 +593,7 @@ fn plan_scans_scope<H: PgAstHost>(
     .is_some())
 }
 
-fn plan_has_lateral_scope<H: PgAstHost>(
+fn plan_has_lateral_scope<H: ScopeHost>(
     h: &H,
     ps: u64,
     rels: u64,
@@ -607,7 +607,7 @@ fn plan_has_lateral_scope<H: PgAstHost>(
     .is_some())
 }
 
-fn find_sublink_type<H: PgAstHost>(h: &H, root_plan: u64, plan_id: i32) -> Result<i32, H::Error> {
+fn find_sublink_type<H: ScopeHost>(h: &H, root_plan: u64, plan_id: i32) -> Result<i32, H::Error> {
     Ok(walk_plan_tree(h, &[root_plan], |host, p| {
         let r = host.ext0(HO_SUBLINK_IN_PLAN, p, 0, plan_id)?;
         let st = r[0] as i32;
@@ -617,7 +617,7 @@ fn find_sublink_type<H: PgAstHost>(h: &H, root_plan: u64, plan_id: i32) -> Resul
 }
 
 /// Matches `sift_agg_scope_placed` returning `0` = NULL, `1` = lateral, `2` = array_sublink, `3` = other_subplan.
-pub fn run_scope_placed<H: PgAstHost>(h: &H, ps: u64) -> Result<i32, H::Error> {
+pub fn run_scope_placed<H: ScopeHost>(h: &H, ps: u64) -> Result<i32, H::Error> {
     if run_stmt_has(h, ps, 0)? {
         return Ok(0);
     }

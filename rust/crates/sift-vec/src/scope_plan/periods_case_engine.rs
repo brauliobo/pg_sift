@@ -1,7 +1,7 @@
 //! Safe-Rust CASE/derived period label matching and span refinement for
-//! `src/agg/scope/periods_case.c` via [`PgAstHost`] + [`super::periods_math`].
+//! `src/agg/scope/periods_case.c` via [`ScopeHost`] + [`super::periods_math`].
 
-use crate::cte_plan::pg::PgAstHost;
+use crate::scope_plan::ScopeHost;
 
 use crate::scope_plan::BT_EQUAL;
 use crate::scope_plan::BT_GREATER;
@@ -110,7 +110,7 @@ pub(crate) struct CaseShiftSpecRs {
     pub final_coll: u32,
 }
 
-fn case_test<H: PgAstHost>(
+fn case_test<H: ScopeHost>(
     h: &H,
     p: u64,
     n: u64,
@@ -158,7 +158,7 @@ fn case_test<H: PgAstHost>(
     Ok(Some((strat, r)))
 }
 
-fn case_arm_span<H: PgAstHost>(
+fn case_arm_span<H: ScopeHost>(
     h: &H,
     p: u64,
     n: u64,
@@ -201,7 +201,7 @@ fn case_arm_span<H: PgAstHost>(
     Ok(norm_span(raw, ttype))
 }
 
-fn cast_text_to_date<H: PgAstHost>(h: &H, c: u64) -> Result<u64, H::Error> {
+fn cast_text_to_date<H: ScopeHost>(h: &H, c: u64) -> Result<u64, H::Error> {
     let ci = h.sconst(c)?;
     if ci[0] != 0 {
         return Ok(h.ext0(PE_MAKE_NULL_CONST, u64::from(OID_DATE), 0, 0)?[0]);
@@ -219,7 +219,7 @@ fn cast_text_to_date<H: PgAstHost>(h: &H, c: u64) -> Result<u64, H::Error> {
     Ok(h.ext0(PE_TEXT_DATE_IN, c, 0, 0)?[0])
 }
 
-fn unwrap_date_cast<H: PgAstHost>(h: &H, n: u64) -> Result<(u64, bool), H::Error> {
+fn unwrap_date_cast<H: ScopeHost>(h: &H, n: u64) -> Result<(u64, bool), H::Error> {
     if n == 0 || h.stag(n)? != ST_COERCE_IO {
         return Ok((n, false));
     }
@@ -239,7 +239,7 @@ fn unwrap_date_cast<H: PgAstHost>(h: &H, n: u64) -> Result<(u64, bool), H::Error
     Ok((0, false))
 }
 
-fn case_expr_ok<H: PgAstHost>(
+fn case_expr_ok<H: ScopeHost>(
     h: &H,
     p: u64,
     ce: u64,
@@ -296,7 +296,7 @@ fn case_expr_ok<H: PgAstHost>(
 }
 
 /// Matches `unwrap_case_expr` in `periods_case.c`.
-pub(crate) fn unwrap_case_expr<H: PgAstHost>(
+pub(crate) fn unwrap_case_expr<H: ScopeHost>(
     h: &H,
     p: u64,
     orig: u64,
@@ -415,7 +415,7 @@ pub(crate) fn unwrap_case_expr<H: PgAstHost>(
     Ok(case_expr_ok(h, p, out.ce, out.text_to_date, false)?.then_some(out))
 }
 
-fn derived_label_walk<H: PgAstHost>(
+fn derived_label_walk<H: ScopeHost>(
     h: &H,
     p: u64,
     period_relid: u32,
@@ -516,7 +516,7 @@ fn derived_label_walk<H: PgAstHost>(
     }
 }
 
-fn walk_list<H: PgAstHost>(
+fn walk_list<H: ScopeHost>(
     h: &H,
     p: u64,
     period_relid: u32,
@@ -532,7 +532,7 @@ fn walk_list<H: PgAstHost>(
     Ok(true)
 }
 
-fn expr_may_raise<H: PgAstHost>(h: &H, p: u64, n: u64) -> Result<bool, H::Error> {
+fn expr_may_raise<H: ScopeHost>(h: &H, p: u64, n: u64) -> Result<bool, H::Error> {
     let root = h.ext0(PE_PLAN_INFO, p, 0, 1)?[0];
     Ok(h.sexpr_bool(SE_CONTAIN_VOLATILE, n, 0)?
         || h.sexpr_bool(SE_CONTAIN_SUBPLANS, n, 0)?
@@ -540,7 +540,7 @@ fn expr_may_raise<H: PgAstHost>(h: &H, p: u64, n: u64) -> Result<bool, H::Error>
         || h.sexpr_bool(SE_EXPR_MAY_RAISE, root, n)?)
 }
 
-fn derived_case_label<H: PgAstHost>(
+fn derived_case_label<H: ScopeHost>(
     h: &H,
     p: u64,
     n: u64,
@@ -575,7 +575,7 @@ fn derived_case_label<H: PgAstHost>(
 }
 
 /// Matches `sift_agg_scope_period_case_label`.
-pub fn run_period_case_label<H: PgAstHost>(h: &H, p: u64, n: u64) -> Result<bool, H::Error> {
+pub fn run_period_case_label<H: ScopeHost>(h: &H, p: u64, n: u64) -> Result<bool, H::Error> {
     if unwrap_case_expr(h, p, n, false)?.is_some() {
         return Ok(true);
     }
@@ -583,7 +583,7 @@ pub fn run_period_case_label<H: PgAstHost>(h: &H, p: u64, n: u64) -> Result<bool
 }
 
 /// Matches `sift_agg_scope_period_same_labels`.
-pub fn run_period_same_labels<H: PgAstHost>(h: &H, a: u64, b: u64) -> Result<bool, H::Error> {
+pub fn run_period_same_labels<H: ScopeHost>(h: &H, a: u64, b: u64) -> Result<bool, H::Error> {
     let la = h.slist_len(a)?;
     let lb = h.slist_len(b)?;
     let n = la.min(lb);
@@ -602,7 +602,7 @@ pub fn run_period_same_labels<H: PgAstHost>(h: &H, a: u64, b: u64) -> Result<boo
     Ok(true)
 }
 
-fn eval_case_shift<H: PgAstHost>(
+fn eval_case_shift<H: ScopeHost>(
     h: &H,
     spec: &CaseShiftSpecRs,
     vrow: u64,
@@ -675,7 +675,7 @@ fn eval_case_shift<H: PgAstHost>(
     Ok(res[0])
 }
 
-fn refine_span_with_ce<H: PgAstHost>(
+fn refine_span_with_ce<H: ScopeHost>(
     h: &H,
     p: u64,
     in_span: TimeSpan,
@@ -734,7 +734,7 @@ fn refine_span_with_ce<H: PgAstHost>(
 
 type RefinedSpanLabels = Vec<(TimeSpan, Vec<u64>)>;
 
-pub(crate) fn refine_one_label<H: PgAstHost>(
+pub(crate) fn refine_one_label<H: ScopeHost>(
     h: &H,
     p: u64,
     vrow: u64,

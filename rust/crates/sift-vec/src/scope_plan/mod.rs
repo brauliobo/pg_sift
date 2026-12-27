@@ -2,7 +2,7 @@
 //! AST walkers for `src/agg/scope/{cover,dim_expr,host,key_rels,keys,list_cube,
 //! path,periods,periods_case,rewrite,route_match,route_plan,spec}.c`.
 //!
-//! 100% safe Rust (`#![forbid(unsafe_code)]`) driven via the shared [`PgAstHost`]
+//! 100% safe Rust (`#![forbid(unsafe_code)]`) driven via the shared [`ScopeHost`]
 //! callback bridge in `src/agg/scope/host.c` (`sift_scope_pg_cb`) and thin C-ABI
 //! shims in `sift-ffi::f2f_scope_unnest_ffi`.
 
@@ -18,7 +18,23 @@ pub mod route_engine;
 pub mod route_share;
 pub mod spec_codec;
 
-use crate::cte_plan::pg::PgAstHost;
+pub trait ScopeHost {
+    type Error;
+
+    fn pg(&self, op: u32, a: u64, b: u64, c: i32) -> Result<[u64; 4], Self::Error>;
+
+    #[allow(clippy::too_many_arguments)]
+    fn ext(
+        &self,
+        op: u32,
+        a: u64,
+        b: u64,
+        c: i32,
+        in_u64: &[u64],
+        in_i32: &[i32],
+        io_u8: &mut [u8],
+    ) -> Result<[u64; 4], Self::Error>;
+}
 
 pub(crate) const SN_AGGREF: i32 = 17;
 pub(crate) const SN_BOOLEXPR: i32 = 6;
@@ -191,8 +207,8 @@ pub(crate) const fn is_int_type(t: u32) -> bool {
     t == OID_INT2 || t == OID_INT4 || t == OID_INT8
 }
 
-/// Convenience wrappers over [`PgAstHost`] targeting `sift_scope_pg_cb`.
-pub trait ScopeHostExt: PgAstHost {
+/// Convenience wrappers over [`ScopeHost`] targeting `sift_scope_pg_cb`.
+pub trait ScopeHostExt: ScopeHost {
     /// Equivalence class `i` of `ecs` as `(class, flags, members)`.
     fn eclass(&self, ecs: u64, i: i32) -> Result<(u64, u64, u64), Self::Error> {
         let ec = self.slist_nth(ecs, i)?;
@@ -412,11 +428,11 @@ pub trait ScopeHostExt: PgAstHost {
     }
 }
 
-impl<T: PgAstHost> ScopeHostExt for T {}
+impl<T: ScopeHost> ScopeHostExt for T {}
 
 /// Shared `FromExpr` / `RangeTblRef` / `JoinExpr` tree flattener parameterized by a
 /// join-node handler closure (used by both `cover_engine` and `route_engine`).
-pub(crate) fn flatten_join_tree<H: PgAstHost, F>(
+pub(crate) fn flatten_join_tree<H: ScopeHost, F>(
     h: &H,
     n: u64,
     rtis: &mut u64,

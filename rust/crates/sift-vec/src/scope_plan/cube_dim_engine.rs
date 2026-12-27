@@ -1,7 +1,7 @@
 //! Safe-Rust planner engines for `src/agg/scope/list_cube.c` and
 //! `src/agg/scope/dim_expr.c`.
 
-use crate::cte_plan::pg::PgAstHost;
+use crate::scope_plan::ScopeHost;
 
 use crate::scope_plan::AGG_AVG;
 use crate::scope_plan::AGG_COUNT;
@@ -169,7 +169,7 @@ pub(crate) const LC_PREPARE_CTX: u32 = 104;
 pub(crate) const LC_AGG_KIND: u32 = 105;
 
 /// Matches `sift_agg_scope_try_list_cube` in `src/agg/scope/list_cube.c`.
-pub fn run_try_list_cube<H: PgAstHost>(
+pub fn run_try_list_cube<H: ScopeHost>(
     h: &H,
     root: u64,
     rels: u64,
@@ -215,7 +215,7 @@ pub fn run_try_list_cube<H: PgAstHost>(
 }
 
 /// Matches `compile_lc_pred` in `src/agg/scope/list_cube.c`.
-pub(crate) fn run_compile_lc_pred<H: PgAstHost>(
+pub(crate) fn run_compile_lc_pred<H: ScopeHost>(
     h: &H,
     p: u64,
     pred: u64,
@@ -303,7 +303,7 @@ pub(crate) fn run_compile_lc_pred<H: PgAstHost>(
 }
 
 /// Matches `sift_agg_scope_list_cube_prepare` WHERE-clause loop + schema check.
-pub fn run_lc_prepare_where<H: PgAstHost>(h: &H, p: u64) -> Result<bool, H::Error> {
+pub fn run_lc_prepare_where<H: ScopeHost>(h: &H, p: u64) -> Result<bool, H::Error> {
     let ctx = h.ext0(LC_PREPARE_CTX, p, 0, 0)?;
     if ctx[0] == 0 {
         return Ok(false);
@@ -324,7 +324,7 @@ pub fn run_lc_prepare_where<H: PgAstHost>(h: &H, p: u64) -> Result<bool, H::Erro
 pub(crate) type LcAggOut = (i32, i32, u32, i32);
 
 /// Matches `sift_agg_scope_list_cube_agg` returning `(kind, attno, arg_typid, fclause)`.
-pub fn run_lc_agg<H: PgAstHost>(h: &H, p: u64, a: u64) -> Result<Option<LcAggOut>, H::Error> {
+pub fn run_lc_agg<H: ScopeHost>(h: &H, p: u64, a: u64) -> Result<Option<LcAggOut>, H::Error> {
     let flags = h.ext0(LC_VAR_COL, p, 0, 3)?[0];
     if flags == 0 {
         return Ok(None);
@@ -443,7 +443,7 @@ impl DerivedDimState {
 ///
 /// Returns `0` = stop (bad), `1` = stop (leaf ok / matched dim ref), `2` = recurse children,
 /// `3` = push subplan params & recurse, `4` = walk alternative subplan chosen in `out_node`.
-pub fn derived_dim_visit_node<H: PgAstHost>(
+pub fn derived_dim_visit_node<H: ScopeHost>(
     h: &H,
     p: u64,
     root: u64,
@@ -509,7 +509,7 @@ pub fn derived_dim_visit_node<H: PgAstHost>(
 }
 
 /// Pre-check for `sift_agg_scope_derived_dim_match`.
-pub fn run_derived_dim_precheck<H: PgAstHost>(h: &H, root: u64, g: u64) -> Result<bool, H::Error> {
+pub fn run_derived_dim_precheck<H: ScopeHost>(h: &H, root: u64, g: u64) -> Result<bool, H::Error> {
     if g == 0 {
         return Ok(false);
     }
@@ -519,7 +519,7 @@ pub fn run_derived_dim_precheck<H: PgAstHost>(h: &H, root: u64, g: u64) -> Resul
 }
 
 /// Matches `sift_agg_scope_map_arg_chain` in `src/agg/scope/dim_expr.c`.
-pub fn run_map_arg_chain<H: PgAstHost>(h: &H, mut e: u64) -> Result<(u64, u64), H::Error> {
+pub fn run_map_arg_chain<H: ScopeHost>(h: &H, mut e: u64) -> Result<(u64, u64), H::Error> {
     let mut path = 0u64;
     loop {
         let (tag, cur) = h.strip_relabel(e)?;

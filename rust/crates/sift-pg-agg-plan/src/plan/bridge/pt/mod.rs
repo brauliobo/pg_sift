@@ -21,11 +21,10 @@ use crate::plan::bridge::pg::{
 use crate::plan::bridge::rewrite::{p2u, u2p};
 use crate::plan::consts::{F_COUNT_ANY, PG_CATALOG_NAMESPACE};
 use crate::plan::cte::exports::sift_agg_window_isolates_key;
-use crate::plan::host::client::node_tags;
+use crate::plan::host::client::{node_tags, read};
 use crate::plan::host::invoke;
-use crate::plan::host::rewrite::node_get;
-use crate::plan::host::rewrite::node_set::node_set;
-use crate::plan::host::rewrite::nodes::get_query_rte;
+use crate::plan::host::rewrite as nodes;
+use crate::plan::host::rewrite::set;
 use crate::plan::host::rewrite::throwing::pg_try;
 use crate::plan::qual::filter::conjuncts_impl;
 use crate::plan::rewrites::flat::{run_key_eq, run_one_table_fn, run_split_ties_fn};
@@ -202,7 +201,7 @@ pub fn plan_bridge_dispatch(
                     in_i32[3] as u32,
                 )?;
                 if c > 0 {
-                    node_set(19, v, 0, bms_make_singleton(c)?, 0);
+                    set::var_nulling(v, bms_make_singleton(c)?);
                 }
                 out[0] = v;
             }
@@ -216,8 +215,8 @@ pub fn plan_bridge_dispatch(
             }
             2 => {
                 let co = crate::plan::host::pg::make_or_copy(13, core::ptr::null_mut())? as u64;
-                node_set(22, co, 27, u64::from(expr_type_mod_coll(a)?.0), 0);
-                node_set(22, co, 15, list_make2(a, in_u64[0])?, 0);
+                set::coalesce_type(co, u64::from(expr_type_mod_coll(a)?.0), 0);
+                set::coalesce_args(co, list_make2(a, in_u64[0])?);
                 out[0] = co;
             }
             3 => {
@@ -228,9 +227,9 @@ pub fn plan_bridge_dispatch(
                     in_u64[2],
                     in_u64[3] as u32,
                 )?;
-                node_set(22, oe, 6, pg_try(70, &[in_u64[0]])?[0], 0);
+                set::operator_function(oe, pg_try(70, &[in_u64[0]])?[0]);
                 if c == 1 {
-                    node_set(22, oe, 7, 0, 0);
+                    set::distinct_tag(oe);
                 }
                 out[0] = oe;
             }
@@ -243,24 +242,22 @@ pub fn plan_bridge_dispatch(
             }
             5 => {
                 let cx = crate::plan::host::pg::make_or_copy(11, core::ptr::null_mut())? as u64;
-                node_set(
-                    22,
+                set::case_type(
                     cx,
-                    22,
                     in_u64[0],
                     (in_u64[1] & 0xFFFF_FFFF) | (((-1i32) as u32 as u64) << 32),
                 );
-                node_set(22, cx, 3, 0, in_u64[2]);
+                set::case_results(cx, 0, in_u64[2]);
                 let mut args = 0u64;
                 let mut i = 3;
                 while i + 1 < in_u64.len() {
                     let w = crate::plan::host::pg::make_or_copy(12, core::ptr::null_mut())? as u64;
-                    node_set(22, w, 4, in_u64[i], in_u64[i + 1]);
-                    node_set(22, w, 24, (-1i64) as u64, 0);
+                    set::when_results(w, in_u64[i], in_u64[i + 1]);
+                    set::when_location(w, (-1i64) as u64);
                     args = lappend(args, w)?;
                     i += 2;
                 }
-                node_set(22, cx, 23, args, 0);
+                set::case_args(cx, args);
                 out[0] = cx;
             }
             6 => out[0] = make_null_test(a, c == 0, -1)?,
@@ -283,8 +280,8 @@ pub fn plan_bridge_dispatch(
             let t = tag_of(a);
             match b {
                 0 if t == TAG_AGGREF => {
-                    let a0 = node_get(20, a, 0);
-                    let a1 = node_get(20, a, 1);
+                    let a0 = nodes::aggregate(a);
+                    let a1 = nodes::aggregate_options(a);
                     let fnoid = a0[0] as u32;
                     let argt = if a1[0] != 0 {
                         list_nth_oid(a1[0], 0)?
@@ -305,15 +302,15 @@ pub fn plan_bridge_dispatch(
                     put_cstr(io_u8, fi[0]);
                 }
                 1 if t == TAG_CASE_EXPR => {
-                    let ce = node_get(33, a, 0);
+                    let ce = nodes::case_expr(a);
                     out = [1, ce[0], ce[1], ce[2]];
                 }
                 2 => {
-                    let cw = node_get(34, a, 0);
+                    let cw = nodes::case_when(a);
                     out = [cw[0], cw[1], 0, 0];
                 }
                 6 if t == TAG_CONST => {
-                    let k = node_get(13, a, 0);
+                    let k = nodes::constant(a);
                     let tx = pg_try(91, &[k[3]])?;
                     let len = tx[1] as usize;
                     out[0] = 1;
@@ -325,14 +322,18 @@ pub fn plan_bridge_dispatch(
                 }
                 7 => {
                     if t == TAG_BOOL_EXPR {
-                        let be = node_get(16, a, 0);
+                        let be = nodes::boolean(a);
                         out = [be[0], be[1], 0, 0];
                     } else {
                         out[0] = 99;
                     }
                 }
                 8 if (c == 0 && t == TAG_RELABEL) || (c == 1 && t == TAG_COERCE_IO) => {
-                    let r = node_get(32, a, u64::from(c == 1));
+                    let r = if c == 1 {
+                        nodes::coerce_io(a)
+                    } else {
+                        nodes::relabel(a)
+                    };
                     out = [r[0], r[1], r[3], 1];
                 }
                 _ => {}

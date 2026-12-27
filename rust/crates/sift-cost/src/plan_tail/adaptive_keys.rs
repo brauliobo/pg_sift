@@ -264,7 +264,7 @@ fn find_probe_cte_candidate<H: PlanTailHost>(
     {
         return Ok(None);
     }
-    let qp2 = h.query_part(plain_q, 2)?;
+    let qp2 = h.read_ordering(plain_q)?;
     if !clauses_non_junk(h, pq.target_list, qp2[1])?
         || !clauses_non_junk(h, pq.target_list, qp2[0])?
         || h.is_volatile(qp2[2])?
@@ -279,7 +279,7 @@ fn find_probe_cte_candidate<H: PlanTailHost>(
             return Ok(None);
         }
         if !has_agg && ri.kind() == PT_RK_SUBQUERY {
-            let sq = h.rte_part(rte, 1)?[0];
+            let sq = h.read_rte_source(rte)?[0];
             if sq != 0
                 && (h.query_info(sq)?.flags & (PT_QF_HAS_AGGS | PT_QF_HAS_GROUP | PT_QF_HAS_GSETS))
                     != 0
@@ -291,8 +291,8 @@ fn find_probe_cte_candidate<H: PlanTailHost>(
     if !has_agg {
         return Ok(None);
     }
-    let p_ctes = h.list_collect(h.query_part(plain_q, 3)?[0])?;
-    let a_ctes = h.list_collect(h.query_part(alt_q, 3)?[0])?;
+    let p_ctes = h.list_collect(h.read_dependencies(plain_q)?[0])?;
+    let a_ctes = h.list_collect(h.read_dependencies(alt_q)?[0])?;
     let mut best: Option<ProbeCteCand> = None;
     for (idx, (&pcte, &acte)) in p_ctes.iter().zip(a_ctes.iter()).enumerate() {
         if !cte_outputs_match(h, pcte, acte)? {

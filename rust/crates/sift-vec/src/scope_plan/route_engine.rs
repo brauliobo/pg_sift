@@ -3,7 +3,7 @@
 //! query/CTE/EXISTS/member routing, share decision logic, candidate dedup/eviction,
 //! and route attachment/pricing orchestration.
 
-use crate::cte_plan::pg::PgAstHost;
+use crate::scope_plan::ScopeHost;
 
 use crate::scope_plan::SE_CONTAIN_SUBPLANS;
 use crate::scope_plan::SE_CONTAIN_VAR;
@@ -130,7 +130,7 @@ fn var_in(eq: &[VarRef], rti: i32, att: i16) -> bool {
     eq.iter().any(|v| v.rti == rti && v.att == att)
 }
 
-fn resolve_join_var<H: PgAstHost>(h: &H, d: u64, mut n: u64) -> Result<Option<VarRef>, H::Error> {
+fn resolve_join_var<H: ScopeHost>(h: &H, d: u64, mut n: u64) -> Result<Option<VarRef>, H::Error> {
     let rtable = h.squery(d, 0)?[1];
     let rlen = h.slist_len(rtable)?;
     for _ in 0..8 {
@@ -160,7 +160,7 @@ fn resolve_join_var<H: PgAstHost>(h: &H, d: u64, mut n: u64) -> Result<Option<Va
     Ok(None)
 }
 
-fn resolve_outer_var<H: PgAstHost>(h: &H, outer: u64, n: u64) -> Result<Option<VarRef>, H::Error> {
+fn resolve_outer_var<H: ScopeHost>(h: &H, outer: u64, n: u64) -> Result<Option<VarRef>, H::Error> {
     let (tag, inner) = h.strip_relabel(n)?;
     if inner == 0 || tag != ST_VAR {
         return Ok(None);
@@ -188,7 +188,7 @@ fn resolve_outer_var<H: PgAstHost>(h: &H, outer: u64, n: u64) -> Result<Option<V
 }
 
 /// Matches `scope_any_sublink_lhs` in `src/agg/scope/route_match.c`.
-pub fn run_any_sublink_lhs<H: PgAstHost>(h: &H, sl: u64) -> Result<u64, H::Error> {
+pub fn run_any_sublink_lhs<H: ScopeHost>(h: &H, sl: u64) -> Result<u64, H::Error> {
     if sl == 0 {
         return Ok(0);
     }
@@ -213,7 +213,7 @@ pub fn run_any_sublink_lhs<H: PgAstHost>(h: &H, sl: u64) -> Result<u64, H::Error
     Ok(0)
 }
 
-fn route_int_keys<H: PgAstHost>(h: &H, keys: u64) -> Result<bool, H::Error> {
+fn route_int_keys<H: ScopeHost>(h: &H, keys: u64) -> Result<bool, H::Error> {
     let t = h.sexpr_type(keys)?.0;
     let is_arr = h.sexpr_u64(SE_ELEM_ARRAY_TYPE, u64::from(t), 1)? != 0;
     let base = if is_arr {
@@ -224,7 +224,7 @@ fn route_int_keys<H: PgAstHost>(h: &H, keys: u64) -> Result<bool, H::Error> {
     Ok(is_int_type(base))
 }
 
-fn route_exists_key<H: PgAstHost>(
+fn route_exists_key<H: ScopeHost>(
     h: &H,
     outer: u64,
     outer_eq: &[VarRef],
@@ -274,7 +274,7 @@ fn route_exists_key<H: PgAstHost>(
     route_query_key_vars(h, sub, rtis, quals, &seeds, legs, nlegs, depth)
 }
 
-fn route_query_key<H: PgAstHost>(
+fn route_query_key<H: ScopeHost>(
     h: &H,
     d: u64,
     out_att: i16,
@@ -311,7 +311,7 @@ fn route_query_key<H: PgAstHost>(
 }
 
 #[allow(clippy::too_many_arguments)]
-fn route_query_key_vars<H: PgAstHost>(
+fn route_query_key_vars<H: ScopeHost>(
     h: &H,
     d: u64,
     rtis: u64,
@@ -435,7 +435,7 @@ fn route_query_key_vars<H: PgAstHost>(
 }
 
 /// Matches `sift_agg_scope_route_match_query` in `src/agg/scope/route_match.c`.
-pub fn run_route_match_query<H: PgAstHost>(
+pub fn run_route_match_query<H: ScopeHost>(
     h: &H,
     p: u64,
     ord: i32,
@@ -459,7 +459,7 @@ pub fn run_route_match_query<H: PgAstHost>(
 }
 
 /// Matches `equal_att` in `src/agg/scope/route_plan.c`.
-pub(crate) fn run_equal_att<H: PgAstHost>(
+pub(crate) fn run_equal_att<H: ScopeHost>(
     h: &H,
     root: u64,
     fact_rti: u32,
@@ -505,7 +505,7 @@ pub(crate) fn run_equal_att<H: PgAstHost>(
 }
 
 /// Matches `sift_agg_scope_route_attach` candidate loop + dedup/eviction.
-pub fn run_route_attach<H: PgAstHost>(h: &H, p: u64) -> Result<(), H::Error> {
+pub fn run_route_attach<H: ScopeHost>(h: &H, p: u64) -> Result<(), H::Error> {
     let prep = h.ext0(RP_ATTACH_PREP, p, 0, 0)?;
     if prep[0] == 0 {
         return Ok(());
@@ -592,7 +592,7 @@ pub fn run_route_attach<H: PgAstHost>(h: &H, p: u64) -> Result<(), H::Error> {
 }
 
 /// Safe-Rust replacement for `route_join` + `sift_agg_scope_flatten` in `route_match.c`.
-pub(crate) fn flatten_route_node<H: PgAstHost>(
+pub(crate) fn flatten_route_node<H: ScopeHost>(
     h: &H,
     n: u64,
     rtis: &mut u64,

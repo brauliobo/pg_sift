@@ -59,7 +59,7 @@ use crate::plan::cte::leaf::{
 use crate::plan::cte::tree::{WalkCtrl, child_cols_read, walk_expr, walk_query};
 use crate::plan::host::client::read;
 
-use crate::plan::cte::engines::{pg_cb_rs, run_values_query_quiet_direct};
+use crate::plan::cte::engines::run_values_query_quiet_direct;
 use crate::plan::cte::left::{LeftHost, run_lateral_subq_after_body_ok_rs};
 
 // =========================================================================
@@ -238,8 +238,8 @@ fn post_srf_whole_reader_rs(f: u64, rconds: u64, rti: u32, body: u64) -> Result<
 impl PgAstHost for ReadHost {
     type Error = SiftError;
 
-    fn pg(&self, op: u32, a: u64, b: u64, c: i32) -> Result<[u64; 4], SiftError> {
-        pg_cb_rs(op, a, b, c)
+    fn ast(&self) -> &impl sift_vec::cte_plan::pg::CteRead<Error = SiftError> {
+        &crate::plan::bridge::pg_ast::PgCteHost
     }
 
     fn ext(

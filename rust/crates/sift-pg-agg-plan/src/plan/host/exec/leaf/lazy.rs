@@ -272,8 +272,8 @@ pub(crate) fn save_tid(lz: *mut c_void) -> Result<(), SiftError> {
 }
 pub(crate) fn cell_flags(lz: *mut c_void, index: u64) -> Result<u64, SiftError> {
     let ssz = struct_size(SZ_STARCELL);
-    let kc = u2p(p2u(fd_addr(lz, FD_SIFTSTARLAZY_RD_KEY)) + index * ssz);
-    let pc = u2p(p2u(fd_addr(lz, FD_SIFTSTARLAZY_RD_PAY)) + index * ssz);
+    let kc = fd_addr(lz, FD_SIFTSTARLAZY_RD_KEY).wrapping_byte_add((index * ssz) as usize);
+    let pc = fd_addr(lz, FD_SIFTSTARLAZY_RD_PAY).wrapping_byte_add((index * ssz) as usize);
     let [kcls, knat] = fd_batch(kc, [FD_STARCELL_CLS, FD_STARCELL_NATIVE]);
     let pcls = fd_get(pc, FD_STARCELL_CLS);
     Ok((kcls & 0xFFFF_FFFF) | (knat << 8) | ((pcls & 0xFFFF_FFFF) << 16))

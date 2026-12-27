@@ -1,0 +1,199 @@
+use super::*;
+impl sift_vec::cte_plan::pg::CteRead for PgCteHost {
+    type Error = SiftError;
+    fn node_info(&self, node: u64, strip: bool) -> Result<[u64; 4], Self::Error> {
+        rewrite_tag(node, u64::from(strip))
+    }
+    fn len(&self, list: u64) -> Result<i32, Self::Error> {
+        Ok(p_list_len(list) as i32)
+    }
+    fn nth(&self, list: u64, index: i32) -> Result<u64, Self::Error> {
+        Ok(p_list_nth(list, index as usize))
+    }
+    fn append(&self, list: u64, node: u64) -> Result<u64, Self::Error> {
+        p_lappend(list, node)
+    }
+    fn free_list(&self, list: u64) -> Result<(), Self::Error> {
+        p_list_free(list);
+        Ok(())
+    }
+    fn bitmap_next(&self, set: u64, member: i32) -> Result<i32, Self::Error> {
+        Ok(pred(89, set, member as u64, 0)? as i32)
+    }
+    fn bitmap_has(&self, set: u64, member: i32) -> Result<bool, Self::Error> {
+        Ok(p_bms_member(set, member))
+    }
+    fn bitmap_add(&self, set: u64, member: i32) -> Result<u64, Self::Error> {
+        p_bms_add(set, member)
+    }
+    fn bitmap_overlap(&self, a: u64, b: u64) -> Result<bool, Self::Error> {
+        Ok(pred(91, a, b, 0)? != 0)
+    }
+    fn free_bitmap(&self, set: u64) -> Result<(), Self::Error> {
+        p_bms_free(set);
+        Ok(())
+    }
+    fn query_head(&self, q: u64) -> Result<[u64; 4], Self::Error> {
+        Ok([
+            pack_qflags_rs(q),
+            read::query_rtable(q),
+            read::query_jointree(q),
+            read::query_target_list(q),
+        ])
+    }
+    fn query_tail(&self, q: u64) -> Result<[u64; 4], Self::Error> {
+        Ok([
+            read::query_set_operations(q),
+            read::query_cte_list(q),
+            read::query_having_qual(q),
+            read::query_sort_clause(q),
+        ])
+    }
+    fn rte_fields(&self, rte: u64) -> Result<[u64; 4], Self::Error> {
+        rewrite_rte(rte)
+    }
+    fn cte_fields(&self, a: u64, b: u64) -> Result<[u64; 4], Self::Error> {
+        let cq = fd_get(a, FD_CTE_QUERY);
+        let cname = fd_get(a, FD_CTE_NAME);
+        let name_eq =
+            b != 0 && crate::plan::cte::leaf::cstr_eq_u64(cname, fd_get(b, FD_RTE_CTENAME));
+        let flags = u64::from(fd_get(a, FD_CTE_REC) == 0)
+            | (u64::from(node_tags(cq).1 == NK_QUERY) << 1)
+            | (u64::from(name_eq) << 3);
+        Ok([flags, cq, fd_get(a, FD_CTE_REFCOUNT), cname])
+    }
+    fn range_ref(&self, a: u64) -> Result<i32, Self::Error> {
+        Ok(read::range_index(a) as i32)
+    }
+    fn from_fields(&self, a: u64) -> Result<[u64; 4], Self::Error> {
+        Ok([read::from_list(a), read::from_quals(a), 0, 0])
+    }
+    fn join_fields(&self, a: u64) -> Result<[u64; 4], Self::Error> {
+        rewrite_join(a)
+    }
+    fn set_fields(&self, a: u64) -> Result<[u64; 4], Self::Error> {
+        Ok([
+            u64::from(
+                fd_get(a, FD_SET_COMBINE_OP) == PG_SET_COMBINE_UNION
+                    && fd_get(a, FD_SET_COMBINE_ALL) != 0,
+            ),
+            fd_get(a, FD_SET_COMBINE_LARG),
+            fd_get(a, FD_SET_COMBINE_RARG),
+            0,
+        ])
+    }
+    fn target_fields(&self, a: u64) -> Result<[u64; 4], Self::Error> {
+        Ok([
+            read::tle_expr(a),
+            read::tle_resno(a),
+            read::tle_resjunk(a),
+            read::tle_sortgroupref(a),
+        ])
+    }
+    fn var_fields(&self, a: u64) -> Result<[u64; 4], Self::Error> {
+        Ok([
+            read::var_no(a),
+            read::var_attno(a),
+            read::var_levelsup(a),
+            read::var_nulling(a),
+        ])
+    }
+    fn const_fields(&self, a: u64) -> Result<[u64; 4], Self::Error> {
+        rewrite_const(a)
+    }
+    fn operator_fields(&self, a: u64) -> Result<[u64; 4], Self::Error> {
+        rewrite_operator(a)
+    }
+    fn null_fields(&self, a: u64) -> Result<[u64; 4], Self::Error> {
+        let nt = read::null_test(a);
+        Ok([
+            read::null_arg(a),
+            u64::from(nt == PG_NTEST_IS_NOT_NULL)
+                | (u64::from(nt == PG_NTEST_IS_NULL) << 1)
+                | (u64::from(read::null_row(a) != 0) << 2),
+            0,
+            0,
+        ])
+    }
+    fn function_fields(&self, a: u64) -> Result<[u64; 4], Self::Error> {
+        rewrite_function(a)
+    }
+    fn join_alias(&self, a: u64) -> Result<[u64; 4], Self::Error> {
+        Ok([
+            read::join_index(a),
+            u64::from(fd_get(a, FD_JOIN_ALIAS) == 0 && fd_get(a, FD_JOIN_USING) == 0),
+            0,
+            0,
+        ])
+    }
+    fn range_function(&self, a: u64) -> Result<u64, Self::Error> {
+        Ok(fd_get(a, FD_RTF_EXPR))
+    }
+    fn fold_constants(&self, node: u64, depth: i32) -> Result<[u64; 4], Self::Error> {
+        let (ok, result) = run_fold_consts(&mut PgCteHost, PgPtr(node), 2, depth)?;
+        Ok([u64::from(ok), result.0, 0, 0])
+    }
+    fn equal(&self, a: u64, b: u64) -> Result<bool, Self::Error> {
+        Ok(pred(101, a, b, 0)? != 0)
+    }
+    fn ands_implicit(&self, a: u64) -> Result<u64, Self::Error> {
+        pred(102, a, 0, 0)
+    }
+    fn pull_vars(&self, a: u64) -> Result<u64, Self::Error> {
+        pred(103, a, 0, 0)
+    }
+    fn pull_varnos(&self, a: u64) -> Result<u64, Self::Error> {
+        pred(104, a, 0, 0)
+    }
+    fn relids_jt(&self, a: u64) -> Result<u64, Self::Error> {
+        pred(46, a, 1, 0)
+    }
+    fn get_tle(&self, a: u64, b: u64) -> Result<u64, Self::Error> {
+        pred(105, a, b, 0)
+    }
+    fn volatile(&self, a: u64) -> Result<bool, Self::Error> {
+        Ok(pred(106, a, 0, 0)? != 0)
+    }
+    fn replaces(&self, a: u64) -> Result<bool, Self::Error> {
+        planner_replaces(a)
+    }
+    fn outer_ref(&self, a: u64) -> Result<bool, Self::Error> {
+        Ok(pred(107, a, 0, 0)? != 0)
+    }
+    fn may_raise(&self, a: u64) -> Result<bool, Self::Error> {
+        Ok(pred(108, a, 0, 0)? != 0)
+    }
+    fn contain_var(&self, a: u64) -> Result<bool, Self::Error> {
+        Ok(pred(109, a, 0, 0)? != 0)
+    }
+    fn contain_lvl0(&self, a: u64) -> Result<bool, Self::Error> {
+        Ok(pred(110, a, 0, 0)? != 0)
+    }
+    fn unnullable(&self, a: u64, b: u64) -> Result<bool, Self::Error> {
+        Ok(run_rel_unnullable_in_from(&PgCteHost, PgPtr(a), b as u32))
+    }
+    fn qual_raise(&self, a: u64, b: u64) -> Result<bool, Self::Error> {
+        Ok(pred(6, b, a, 0)? != 0)
+    }
+    fn expr_raise(&self, a: u64, b: u64) -> Result<bool, Self::Error> {
+        Ok(pred(5, b, a, 0)? != 0)
+    }
+    fn sorts_raise(&self, a: u64) -> Result<bool, Self::Error> {
+        Ok(pred(7, a, 0, 0)? != 0)
+    }
+    fn cte_raise(&self, a: u64) -> Result<bool, Self::Error> {
+        Ok(pred(15, a, 0, 0)? != 0)
+    }
+    fn has_sublink(&self, a: u64) -> Result<bool, Self::Error> {
+        Ok(pred(111, a, 0, 0)? != 0)
+    }
+    fn nonstrict(&self, a: u64) -> Result<bool, Self::Error> {
+        Ok(pred(112, a, 0, 0)? != 0)
+    }
+    fn vars_lvl(&self, a: u64, b: u64) -> Result<u64, Self::Error> {
+        pred(113, a, b, 0)
+    }
+    fn cte_inlined(&self, a: u64) -> Result<bool, Self::Error> {
+        run_cte_inlined(&mut PgCteHost, PgPtr(a))
+    }
+}

@@ -21,9 +21,10 @@ use crate::plan::bridge::rewrite::{p2u, u2p};
 use crate::plan::bridge::shells_spill::sift_agg_unnest_length_vars;
 use crate::plan::consts::{AGG_REFUSE_WHERE, INDEX_VAR};
 use crate::plan::fuse::show::sift_agg_json_length_qual;
+use crate::plan::host::client::read;
 use crate::plan::host::invoke;
-use crate::plan::host::rewrite::node_get;
-use crate::plan::host::rewrite::node_set::node_set;
+use crate::plan::host::rewrite as nodes;
+use crate::plan::host::rewrite::set;
 use crate::plan::host::rewrite::throwing::pg_try;
 use crate::plan::pb::exports::card::{sift_agg_compile_text, sift_agg_text_qual};
 use crate::plan::pb::exports::join::{
@@ -62,7 +63,7 @@ fn stable_op_rs(n: u64) -> Result<bool, SiftError> {
 }
 pub fn idx_var_rs(e: u64, col: i32) -> Result<u64, SiftError> {
     let att = if tag_of(e) == TAG_VAR {
-        let va = node_get(11, e, 0)[1] as i64 as i32;
+        let va = read::var_attno(e) as i64 as i32;
         if agg_vatt_is_json(va) { va } else { col + 1 }
     } else {
         col + 1
@@ -74,7 +75,7 @@ pub fn present_leaf_rs(p: *const CAggPlan, att: i32) -> Result<i32, SiftError> {
     unsafe {
         let ap = &*p;
         let sch = if !ap.colrel.is_null() {
-            node_get(54, p2u(ap.colrel), 3)[0]
+            nodes::column_relation(p2u(ap.colrel))[0]
         } else {
             let rel = plan_rel_impl(p)?;
             invoke::call!(sift_agg_rel_leaves, ptr_ptr, p2u(&raw const rel))?
@@ -82,7 +83,7 @@ pub fn present_leaf_rs(p: *const CAggPlan, att: i32) -> Result<i32, SiftError> {
         if sch == 0 {
             return Ok(-1);
         }
-        let si = node_get(54, sch, 2);
+        let si = nodes::schema(sch);
         let ncols = si[0] as usize;
         if ncols == 0 || si[2] == 0 {
             return Ok(-1);
@@ -102,19 +103,19 @@ fn doc_pres_of(p: *const CAggPlan, nt: u64) -> Result<Option<(i32, i32)>, SiftEr
         if ap.is_table || ap.colrel.is_null() || ap.ops.is_null() {
             return Ok(None);
         }
-        let ops0 = node_get(54, p2u(ap.ops), 0);
+        let ops0 = nodes::store_ops(ap.ops.cast());
         if ops0[2] == 0 {
             return Ok(None);
         }
-        let jbits = node_get(54, p2u(ap.ops), 1)[2];
+        let jbits = nodes::features(ap.ops.cast())[2];
         let exact_vals = (jbits & 1) != 0;
         let doc_pres = ((jbits >> 1) & 1) != 0;
         let is_unnest = !ap.xseed.is_null() && (*ap.xseed).unnest;
-        let nt0 = node_get(18, nt, 0);
+        let nt0 = nodes::null_test(nt);
         if !doc_pres || (!exact_vals && is_unnest) || nt0[2] != 0 || tag_of(nt0[1]) != TAG_VAR {
             return Ok(None);
         }
-        let v0 = node_get(11, nt0[1], 0);
+        let v0 = nodes::var(nt0[1]);
         if (v0[2] >> 32) as u32 == JSONBOID {
             let rel = plan_rel_impl(p)?;
             let mut att: c_int = 0;
@@ -135,8 +136,8 @@ fn doc_pres_of(p: *const CAggPlan, nt: u64) -> Result<Option<(i32, i32)>, SiftEr
         }
         let va = v0[1] as i64 as i32;
         let leaf = va - SIFT_AGG_JHELD_VATT;
-        let sch = node_get(54, p2u(ap.colrel), 3)[0];
-        let si = node_get(54, sch, 2);
+        let sch = nodes::column_relation(p2u(ap.colrel))[0];
+        let si = nodes::schema(sch);
         let ncols = si[0] as i32;
         if va < SIFT_AGG_JHELD_VATT || leaf >= ncols {
             return Ok(None);
@@ -162,9 +163,9 @@ fn chosen_alts_mut(n: u64, rows: f64) -> Result<u64, SiftError> {
     }
     let mut best = 0u64;
     let mut best_cost = f64::INFINITY;
-    for sp in list_to_vec(node_get(45, n, 4)[0])? {
-        let st = f64::from_bits(node_get(42, sp, 1)[3]);
-        let pc = f64::from_bits(node_get(42, sp, 2)[0]);
+    for sp in list_to_vec(nodes::alternative_plans(n)[0])? {
+        let st = f64::from_bits(nodes::subplan_inputs(sp)[3]);
+        let pc = f64::from_bits(nodes::subplan_cost(sp)[0]);
         let c = st + rows * pc;
         if best == 0 || c < best_cost {
             best = sp;
@@ -179,29 +180,29 @@ fn unsafe_initplan_walk(n: u64, root: u64) -> Result<bool, SiftError> {
     }
     let t = tag_of(n);
     if t == TAG_SUBPLAN {
-        return unsafe_initplan_walk(node_get(42, n, 1)[1], root);
+        return unsafe_initplan_walk(nodes::subplan_inputs(n)[1], root);
     }
     if t == TAG_PARAM {
-        let pm = node_get(31, n, 0);
+        let pm = nodes::parameter(n);
         if pm[0] == 1 {
             let pid = pm[1] as i64 as i32;
             let mut r = root;
             while r != 0 {
-                for sp in list_to_vec(node_get(47, r, 3)[2])? {
-                    if list_member_int(node_get(42, sp, 1)[2], pid)? {
+                for sp in list_to_vec(nodes::planner_params(r as *const _)[2])? {
+                    if list_member_int(nodes::subplan_inputs(sp)[2], pid)? {
                         return Ok(invoke::call!(initplan_ok, bool_ptr_ptr, r, n)? == 0);
                     }
                 }
-                r = node_get(47, r, 0)[1];
+                r = read::planner_parent(r);
             }
-            let mut r = node_get(47, root, 0)[1];
+            let mut r = read::planner_parent(root);
             while r != 0 {
-                for it in list_to_vec(node_get(47, r, 3)[3])? {
-                    if node_get(45, it, 5)[0] as i32 == pid {
+                for it in list_to_vec(nodes::planner_params(r as *const _)[3])? {
+                    if nodes::planner_param(it)[0] as i32 == pid {
                         return Ok(false);
                     }
                 }
-                r = node_get(47, r, 0)[1];
+                r = read::planner_parent(r);
             }
             return Ok(true);
         }
@@ -232,15 +233,15 @@ pub fn ql_ext_dispatch(
             } else {
                 let ap = unsafe { &*p_ptr };
                 let amsearch =
-                    ap.index.is_null() || ((node_get(50, p2u(ap.index), 0)[1] >> 36) & 1) != 0;
+                    ap.index.is_null() || ((nodes::index(ap.index.cast())[1] >> 36) & 1) != 0;
                 let is_u = !ap.xseed.is_null() && unsafe { (*ap.xseed).unnest };
-                let exact_v = !ap.ops.is_null() && (node_get(54, p2u(ap.ops), 1)[2] & 1) != 0;
+                let exact_v = !ap.ops.is_null() && (nodes::features(ap.ops.cast())[2] & 1) != 0;
                 out[0] = u64::from(ap.is_table)
                     | (u64::from(ap.in_filter) << 1)
                     | (u64::from(amsearch) << 2)
                     | (u64::from(is_u) << 3)
                     | (u64::from(exact_v) << 4);
-                out[1] = node_get(48, p2u(ap.rel), 0)[0] & 0xFFFF;
+                out[1] = nodes::relation(ap.rel.cast())[0] & 0xFFFF;
                 out[2] = ap.sch.natts as u64;
             }
         }
@@ -249,19 +250,19 @@ pub fn ql_ext_dispatch(
                 let t = tag_of(b);
                 out[0] = u64::from(t == TAG_CONST || t == TAG_PARAM || stable_op_rs(b)?);
             }
-            2 => out[0] = u64::from(tag_of(b) == TAG_PARAM && node_get(31, b, 0)[0] == 0),
+            2 => out[0] = u64::from(tag_of(b) == TAG_PARAM && nodes::parameter(b)[0] == 0),
             3 => out[0] = u64::from(tag_of(b) == TAG_PARAM),
             _ => {
                 let inf = unsafe { (*p_ptr).in_filter };
                 let sb = stable_op_rs(b)?;
                 let t = tag_of(b);
                 let ok = if t == TAG_PARAM {
-                    let pk = node_get(31, b, 0)[0];
+                    let pk = nodes::parameter(b)[0];
                     pk == 0 || (!inf && pk == 1)
                 } else if sb {
                     !inf
                 } else {
-                    t == TAG_CONST && ((node_get(13, b, 0)[2] >> 32) & 1) == 0
+                    t == TAG_CONST && ((nodes::constant(b)[2] >> 32) & 1) == 0
                 };
                 out[0] = u64::from(ok);
                 out[1] = u64::from(sb);
@@ -316,7 +317,7 @@ pub fn ql_ext_dispatch(
                 };
                 let eff = if ps != 0 { ps } else { pr };
                 let on_const_nn =
-                    tag_of(on) == TAG_CONST && ((node_get(13, on, 0)[2] >> 32) & 1) == 0;
+                    tag_of(on) == TAG_CONST && ((nodes::constant(on)[2] >> 32) & 1) == 0;
                 let lk = (eff == COL_STRAT_LIKE || eff == COL_STRAT_NOT_LIKE)
                     && agg_class(ct) == SAGG_C_TEXT
                     && on_const_nn
@@ -325,9 +326,9 @@ pub fn ql_ext_dispatch(
                     ct == NUMERICOID && tm >= VARHDRSZ && sift_agg_numeric_typmod_scale(tm) == sc;
                 let nk = ct == NUMERICOID
                     && on_const_nn
-                    && sift_col_numeric_key_fits(sc, node_get(13, on, 0)[3] as usize);
+                    && sift_col_numeric_key_fits(sc, read::const_value(on) as usize);
                 let icoll = if tag_of(b) == TAG_OPER_EXPR {
-                    node_get(14, b, 0)[2] >> 32
+                    nodes::operator(b)[2] >> 32
                 } else {
                     0
                 };
@@ -342,15 +343,15 @@ pub fn ql_ext_dispatch(
             let mut args = if in_u64[5] != 0 {
                 list_make2(b, in_u64[0])?
             } else {
-                node_get(14, q, 0)[3]
+                read::op_args(q)
             };
             let iv = idx_var_rs(b, in_u64[2] as i32 - 1)?;
             crate::plan::host::client::list_replace(args as *mut _, 0, iv as *mut _);
-            node_set(22, q, 5, args, in_u64[1]);
-            node_set(22, q, 6, pg_try(70, &[in_u64[1]])?[0], 0);
+            set::operator_args(q, args, in_u64[1]);
+            set::operator_function(q, pg_try(70, &[in_u64[1]])?[0]);
             let a1 = list_nth(args, 1)?;
-            if tag_of(a1) == TAG_CONST && ((node_get(13, a1, 0)[2] >> 32) & 1) == 0 {
-                let kc = node_get(13, a1, 0);
+            if tag_of(a1) == TAG_CONST && ((nodes::constant(a1)[2] >> 32) & 1) == 0 {
+                let kc = nodes::constant(a1);
                 let rt = base_type_oid(kc[0] as u32)?;
                 if (ct == DATEOID && rt == TIMESTAMPOID) || (ct == TIMESTAMPOID && rt == DATEOID) {
                     let mut st2: c_int = c;
@@ -384,8 +385,8 @@ pub fn ql_ext_dispatch(
                             ],
                         )?[0] as u32;
                         if op2 != 0 {
-                            node_set(22, q, 5, args, u64::from(op2));
-                            node_set(22, q, 6, pg_try(70, &[u64::from(op2)])?[0], 0);
+                            set::operator_args(q, args, u64::from(op2));
+                            set::operator_function(q, pg_try(70, &[u64::from(op2)])?[0]);
                             let nc = if ct == DATEOID {
                                 make_const(DATEOID, -1, 0, 4, v as i32 as i64 as u64, false, true)?
                             } else {
@@ -407,12 +408,12 @@ pub fn ql_ext_dispatch(
             -1 => out[0] = u64::from(tag_of(a) == TAG_SAOP),
             -2 => out[0] = u64::from(xtime_pair(a as u32, b as u32)),
             0 => {
-                let s = node_get(36, a, 0);
+                let s = nodes::comparison(a);
                 out = [s[3], s[0], s[1], s[2]];
             }
             _ => {
                 let q = copy_object(a)?;
-                let args = node_get(36, q, 0)[2];
+                let args = nodes::comparison(q)[2];
                 let iv = idx_var_rs(b, c - 1)?;
                 crate::plan::host::client::list_replace(args as *mut _, 0, iv as *mut _);
                 out[0] = q;
@@ -424,7 +425,7 @@ pub fn ql_ext_dispatch(
                 if let Some((att, leaf)) = doc_pres_of(p_ptr, b)? {
                     let q = copy_object(b)?;
                     let ap = unsafe { &*p_ptr };
-                    let relid = (node_get(48, p2u(ap.rel), 0)[0] & 0xFFFF) as u32;
+                    let relid = (nodes::relation(ap.rel.cast())[0] & 0xFFFF) as u32;
                     let pr = make_var(
                         relid,
                         (SIFT_AGG_JHELD_VATT + leaf) as i16,
@@ -447,13 +448,13 @@ pub fn ql_ext_dispatch(
                         } else {
                             make_var(INDEX_VAR, att as i16, JSONBOID, -1, 0, 0)?
                         };
-                        node_set(22, q, 8, arg, 0);
+                        set::null_arg(q, arg);
                         out[0] = q;
                     }
                 }
             } else {
                 let q = copy_object(a)?;
-                node_set(22, q, 8, idx_var_rs(b, c - 1)?, 0);
+                set::null_arg(q, idx_var_rs(b, c - 1)?);
                 out[0] = q;
             }
         }
@@ -483,27 +484,32 @@ pub fn ql_ext_dispatch(
                     core::ptr::null_mut(),
                 )?);
             } else {
-                let ri = node_get(44, a, 0);
+                let ri = nodes::restriction(a);
                 out[0] = if c == 0 { ri[0] } else { ri[1] & 1 };
                 out[1] = ri[1] >> 8;
-                out[2] = if c == 0 { node_get(48, b, 0)[3] } else { ri[0] };
+                out[2] = if c == 0 {
+                    read::relopt_baserestrictinfo(b)
+                } else {
+                    ri[0]
+                };
             }
         }
         912 => {
             let root = unsafe { p2u((*p_ptr).root) };
-            out[0] = u64::from(unsafe_initplan_walk(node_get(44, b, 0)[0], root)?);
+            out[0] = u64::from(unsafe_initplan_walk(nodes::restriction(b)[0], root)?);
         }
         913 => {
             let ap = unsafe { &mut *p_ptr };
             let root = p2u(ap.root);
             let rel = p2u(ap.rel);
-            let r0 = node_get(48, rel, 0);
+            let r0 = nodes::relation(rel as *const _);
             let relid = r0[0] & 0xFFFF;
             let reloptkind = (r0[0] >> 16) & 0xFF;
-            let mut gt = !ap.xseed.is_null() && (node_get(47, root, 4)[1] & 1) != 0;
+            let mut gt =
+                !ap.xseed.is_null() && (nodes::planner_global(root as *const _)[1] & 1) != 0;
             let (mut cl, mut fq) = (0u64, 0u64);
             for ri in list_to_vec(r0[3])? {
-                let rf = node_get(44, ri, 0);
+                let rf = nodes::restriction(ri);
                 let pc = (rf[1] & 1) != 0;
                 gt |= pc;
                 cl = lappend(cl, rf[0])?;
@@ -534,7 +540,7 @@ pub fn ql_ext_dispatch(
                 let (mut tx, mut rs) = (0u64, 0u64);
                 for ri in list_to_vec(ord)? {
                     let mut br = 0u64;
-                    let pc = (node_get(44, ri, 0)[1] & 1) != 0;
+                    let pc = (nodes::restriction(ri)[1] & 1) != 0;
                     if !pc
                         && reloptkind == u64::from(RELOPT_BASEREL)
                         && invoke::call!(
@@ -563,10 +569,10 @@ pub fn ql_ext_dispatch(
                 out[2] = list_len(p2u(ap.batch_quals)) as u32 as u64;
                 out[3] = u64::from(list_len(p2u(ap.text_quals)) as u32)
                     | (u64::from(ap.spec.tid_range) << 32);
-                let cl = node_get(44, b, 0)[0];
-                let pc = (node_get(44, b, 0)[1] & 1) != 0;
+                let cl = nodes::restriction(b)[0];
+                let pc = (nodes::restriction(b)[1] & 1) != 0;
                 let indpred = if !ap.index.is_null() {
-                    node_get(50, p2u(ap.index), 0)[3]
+                    nodes::index(ap.index.cast())[3]
                 } else {
                     0
                 };
@@ -613,7 +619,7 @@ pub fn ql_ext_dispatch(
                 out[0] = mn as u32 as u64;
                 out[1] = mx as u32 as u64;
             } else {
-                let rf = node_get(44, b, 0);
+                let rf = nodes::restriction(b);
                 let pc = (rf[1] & 1) != 0;
                 let rs = !pc
                     && crate::ile::safety_pred::planned_expr_may_raise_after_impl(
@@ -623,9 +629,9 @@ pub fn ql_ext_dispatch(
                     )?;
                 let ct = tag_of(rf[0]);
                 let ar = if ct == TAG_OPER_EXPR {
-                    node_get(14, rf[0], 0)[3]
+                    read::op_args(rf[0])
                 } else if ct == TAG_FUNC_EXPR {
-                    node_get(15, rf[0], 0)[3]
+                    read::func_args(rf[0])
                 } else {
                     0
                 };
@@ -633,8 +639,7 @@ pub fn ql_ext_dispatch(
                 let vq_len = list_len(p2u(ap.spec.vqual));
                 if vq_len > c - 2 {
                     for x in list_to_vec(ar)? {
-                        if tag_of(x) == TAG_VAR && (node_get(11, x, 0)[2] >> 32) as u32 == JSONBOID
-                        {
+                        if tag_of(x) == TAG_VAR && (nodes::var(x)[2] >> 32) as u32 == JSONBOID {
                             hd = true;
                         }
                     }
@@ -647,7 +652,7 @@ pub fn ql_ext_dispatch(
             let ap = unsafe { &mut *p_ptr };
             if c < 0 {
                 ap.why = AGG_REFUSE_WHERE;
-                ap.why_at = u2p(node_get(44, b, 0)[0]);
+                ap.why_at = u2p(nodes::restriction(b)[0]);
             } else {
                 ap.spec.vqual_ordered = c != 0;
                 ap.spec.vqual_prune_n = in_i32[0];
@@ -705,8 +710,8 @@ pub fn ql_ext_dispatch(
             let ap = unsafe { &mut *p_ptr };
             match c {
                 0 => {
-                    let hz = !ap.ops.is_null() && node_get(54, p2u(ap.ops), 0)[0] != 0;
-                    let pc = (node_get(44, b, 0)[1] & 1) != 0;
+                    let hz = !ap.ops.is_null() && nodes::store_ops(ap.ops.cast())[0] != 0;
+                    let pc = (nodes::restriction(b)[1] & 1) != 0;
                     out = [
                         p2u(ap.root),
                         p2u(ap.rel),
@@ -718,17 +723,17 @@ pub fn ql_ext_dispatch(
                 2 => {
                     let qt = tag_of(b);
                     let arg = if qt == TAG_NULL_TEST {
-                        node_get(18, b, 0)[1]
+                        read::null_arg(b)
                     } else if qt == TAG_OPER_EXPR {
-                        list_nth(node_get(14, b, 0)[3], 0)?
+                        list_nth(read::op_args(b), 0)?
                     } else if qt == TAG_SAOP {
-                        list_nth(node_get(36, b, 0)[2], 0)?
+                        list_nth(nodes::comparison(b)[2], 0)?
                     } else {
                         0
                     };
                     if !ap.index.is_null() && arg != 0 && tag_of(arg) == TAG_VAR {
-                        let va = node_get(11, arg, 0)[1] as i64 as i32;
-                        let nk = ((node_get(50, p2u(ap.index), 0)[1] >> 16) & 0xFFFF) as i32;
+                        let va = read::var_attno(arg) as i64 as i32;
+                        let nk = ((nodes::index(ap.index.cast())[1] >> 16) & 0xFFFF) as i32;
                         if va >= 1 && va <= nk {
                             ap.key_quals = u2p(lappend(p2u(ap.key_quals), in_u64[0])?);
                         }
@@ -742,7 +747,7 @@ pub fn ql_ext_dispatch(
                         && pg_try(55, &[b, 8, 0])?[0] == 0
                         && !crate::ile::safety_pred::has_any_param_impl(b as *mut _)?;
                     let tjson =
-                        !ap.ops.is_null() && ((node_get(54, p2u(ap.ops), 1)[0] >> 2) & 1) != 0;
+                        !ap.ops.is_null() && ((nodes::features(ap.ops.cast())[0] >> 2) & 1) != 0;
                     let skip = c == 4
                         || hd
                         || (ap.is_table && !tjson)
@@ -792,18 +797,18 @@ pub fn ql_ext_dispatch(
         917 => {
             let ap = unsafe { &mut *p_ptr };
             if ap.batch_ok {
-                let rows = f64::from_bits(node_get(48, p2u(ap.rel), 3)[1]).max(1.0);
+                let rows = f64::from_bits(nodes::relation_cost(p2u(ap.rel))[1]).max(1.0);
                 let jt = crate::plan::cte::cols_api::plan_json_vars_or_test_rs(a, b, true, true)?;
                 let dn = crate::plan::cte::cols_api::doc_nulls_as_presence_rs(a, jt)?;
                 let ul = invoke::call!(sift_agg_unnest_length_vars, ptr_ptr_ptr, a, dn)?;
                 let cl = chosen_alts_mut(ul, rows)?;
-                let relid = node_get(48, p2u(ap.rel), 0)[0] & 0xFFFF;
+                let relid = nodes::relation(ap.rel.cast())[0] & 0xFFFF;
                 let _ = pg_try(47, &[cl, relid, u64::from(SIFT_AGG_BQ_RELID), 0, 1])?;
                 let mut jb = false;
                 if !ap.xseed.is_null() && unsafe { (*ap.xseed).unnest } {
                     let vs = pg_try(51, &[cl, PVC_RECURSE_PLACEHOLDERS as u64, 0, 0])?[0];
                     for v in list_to_vec(vs)? {
-                        jb |= (node_get(11, v, 0)[2] >> 32) as u32 == JSONBOID;
+                        jb |= (nodes::var(v)[2] >> 32) as u32 == JSONBOID;
                     }
                 }
                 if !jb {
@@ -811,7 +816,7 @@ pub fn ql_ext_dispatch(
                     if st2 >= 0 {
                         let mut imp = 0i32;
                         ap.spec.vqual = u2p(lappend(p2u(ap.spec.vqual), cl)?);
-                        let hz = !ap.ops.is_null() && node_get(54, p2u(ap.ops), 0)[0] != 0;
+                        let hz = !ap.ops.is_null() && nodes::store_ops(ap.ops.cast())[0] != 0;
                         if c != 0 && hz {
                             let rel = plan_rel_impl(p_ptr)?;
                             let im = implied_qual_impl(p2u(ap.root), b)?;

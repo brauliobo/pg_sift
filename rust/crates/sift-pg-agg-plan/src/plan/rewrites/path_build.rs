@@ -40,8 +40,9 @@ use crate::plan::bridge::pt::PtRestHost;
 use crate::plan::bridge::rewrite::p2u;
 use crate::plan::bridge::rewrite::u2p;
 use crate::plan::cte::exports::sift_cte_join_needs_deferred_fence;
-use crate::plan::host::rewrite::node_get;
-use crate::plan::host::rewrite::node_set::node_set;
+use crate::plan::host::client::read;
+use crate::plan::host::rewrite as nodes;
+use crate::plan::host::rewrite::set;
 use crate::plan::host::rewrite::throwing::pg_try;
 use crate::plan::pb::exports::card::sift_agg_distinct_sort_cost;
 
@@ -56,13 +57,13 @@ pub fn make_path_impl(
     custom_paths: u64,
 ) -> Result<u64, SiftError> {
     let cp = crate::plan::host::pg::make_or_copy(21, core::ptr::null_mut())? as u64;
-    let target = node_get(48, output_rel, 2)[0];
+    let target = nodes::relation_target(output_rel)[0];
     let clamped = pg_try(103, &[rows.to_bits(), 0, 0, 3])?[0];
-    node_set(23, cp, 17, methods, custom_paths);
-    node_set(23, cp, 4, output_rel, target);
-    node_set(23, cp, 5, pathkeys, clamped);
-    node_set(23, cp, 6, startup.to_bits(), total.to_bits());
-    node_set(23, cp, 8, custom_private, 0);
+    set::custom_path(cp, methods, custom_paths);
+    set::path_parent(cp, output_rel, target);
+    set::path_keys(cp, pathkeys, clamped);
+    set::path_cost(cp, startup.to_bits(), total.to_bits());
+    set::custom_private(cp, custom_private);
     Ok(cp)
 }
 
@@ -79,14 +80,14 @@ fn path_build_ext(
     match d {
         1 => {
             if b == 1 {
-                let p0 = node_get(51, a, 0);
+                let p0 = nodes::path(a as *const _);
                 let pi_null = ((p0[0] >> 18) & 1) != 0;
                 let not_pa = ((p0[0] >> 16) & 1) == 0;
                 let psafe = ((p0[0] >> 17) & 1) != 0;
                 out[0] = u64::from(pi_null) | (u64::from(not_pa) << 1) | (u64::from(psafe) << 2);
                 out[1] = p0[3];
             } else {
-                let p2 = node_get(51, a, 2);
+                let p2 = nodes::path_children(a as *const _);
                 let t = tag_of(a);
                 if matches!(t, 62 | 63 | 64) {
                     out[0] = p2[0];
@@ -99,19 +100,19 @@ fn path_build_ext(
         2 => out[0] = pg_try(103, &[a, b, 0, 2])?[0],
         3 => out[0] = pg_try(97, &[a, b, c, in_u64[0], (-1.0f64).to_bits(), 0, 0])?[0],
         4 => {
-            let g2 = node_get(51, c, 2);
+            let g2 = nodes::path_children(c as *const _);
             let fresh = pg_try(
                 100,
                 &[a, b, in_u64[0], copy_object(in_u64[1])?, g2[1], g2[2]],
             )?[0];
             let pp = in_u64[2];
             let target = in_u64[3];
-            let out_tgt = node_get(48, b, 2)[0];
+            let out_tgt = nodes::relation_target(b)[0];
             if pp != 0 {
-                node_set(23, fresh, 4, b, node_get(51, c, 0)[2]);
+                set::path_parent(fresh, b, read::path_target(c));
                 out[0] = pg_try(97, &[a, b, fresh, target, 0, 0, 2])?[0];
             } else if target != out_tgt
-                && !pg_equal(node_get(51, target, 3)[0], node_get(51, out_tgt, 3)[0])?
+                && !pg_equal(read::target_exprs(target), read::target_exprs(out_tgt))?
             {
                 out[0] = pg_try(97, &[a, b, fresh, target, 0, 0, 2])?[0];
             } else {
@@ -120,19 +121,19 @@ fn path_build_ext(
         }
         6 => out[0] = pg_try(103, &[a, b, 0, 4])?[0],
         7 => {
-            let a2 = node_get(51, b, 2);
+            let a2 = nodes::path_children(b as *const _);
             let groups = f64::from_bits(a2[1]).max(1.0);
-            let sub_rows = f64::from_bits(node_get(51, a2[0], 1)[0]);
+            let sub_rows = f64::from_bits(read::path_rows(a2[0]));
             let cost = f64::from_bits(invoke::call!(
                 sift_agg_distinct_sort_cost,
                 f64_ptr_f64,
                 a,
                 (sub_rows / groups).to_bits()
             )?);
-            let p1 = node_get(51, b, 1);
+            let p1 = nodes::path_cost(b as *const _);
             let ns = f64::from_bits(p1[1]) + cost;
             let nt = f64::from_bits(p1[2]) + groups * cost;
-            node_set(23, b, 6, ns.to_bits(), nt.to_bits());
+            set::path_cost(b, ns.to_bits(), nt.to_bits());
             out[0] = u64::from(cost > 0.0);
         }
         _ => {}
@@ -169,7 +170,7 @@ pub fn spec_collect_params_impl(spec: *const CSiftAggSpec, out: &mut u64) -> Res
     }
     let mut r = p2u(sp.route);
     while r != 0 {
-        let ri = node_get(54, r, 5);
+        let ri = nodes::scope_route(r);
         collect_params_impl(ri[1], out)?;
         r = ri[0];
     }
@@ -197,9 +198,9 @@ fn renumber_aggs_walk(n: u64, seen: &mut Vec<u64>) -> Result<(), SiftError> {
         return Ok(());
     }
     if tag_of(n) == TAG_AGGREF {
-        if (node_get(20, n, 1)[3] as u16) == 0 {
+        if (nodes::aggregate_options(n)[3] as u16) == 0 {
             let key = copy_object(n)?;
-            node_set(18, key, 2, (-1i64) as u64, (-1i64) as u64);
+            set::agg_numbers(key, (-1i64) as u64, (-1i64) as u64);
             let mut idx = -1i32;
             for (i, &s) in seen.iter().enumerate() {
                 if pg_equal(key, s)? {
@@ -211,7 +212,7 @@ fn renumber_aggs_walk(n: u64, seen: &mut Vec<u64>) -> Result<(), SiftError> {
                 idx = seen.len() as i32;
                 seen.push(key);
             }
-            node_set(18, n, 2, i64::from(idx) as u64, i64::from(idx) as u64);
+            set::agg_numbers(n, i64::from(idx) as u64, i64::from(idx) as u64);
         }
         return Ok(());
     }
@@ -230,10 +231,10 @@ pub fn postgres_path_for(
     groups: f64,
     serial_only: bool,
 ) -> Result<u64, SiftError> {
-    let p0 = node_get(47, root, 0);
-    let p4 = node_get(47, root, 4);
+    let p0 = nodes::planner(root as *const _);
+    let p4 = nodes::planner_global(root as *const _);
     let parse = p0[0];
-    let q1 = node_get(1, parse, 1);
+    let q1 = nodes::grouping(parse);
     let hashed = p0[2] != 0 && (p4[0] >> 32) as i32 == 0 && pg_try(126, &[p0[2], 0, 0, 0])?[0] != 0;
     let strategy = if hashed {
         AGG_HASHED
@@ -242,7 +243,7 @@ pub fn postgres_path_for(
     } else {
         AGG_PLAIN
     };
-    let ir1 = node_get(48, input_rel, 1);
+    let ir1 = nodes::relation_paths(input_rel);
     if q1[1] != 0 {
         let host = PtRestHost::new(&path_build_ext);
         let mut res = [0u64; 2];
@@ -252,7 +253,7 @@ pub fn postgres_path_for(
             ir1[3],
             ir1[2],
             out_rel,
-            node_get(48, out_rel, 1)[2],
+            read::relopt_pathlist(out_rel),
             target,
             having,
             u64::from(serial_only),
@@ -273,13 +274,13 @@ pub fn postgres_path_for(
     }
     let agg_target = pg_try(103, &[target, 0, 0, 6])?[0];
     let agg_having = copy_object(having)?;
-    let tex = copy_object(node_get(51, target, 3)[0])?;
-    node_set(23, agg_target, 11, tex, 0);
+    let tex = copy_object(read::target_exprs(target))?;
+    set::target_exprs(agg_target, tex);
     let mut seen = Vec::new();
     renumber_aggs_walk(tex, &mut seen)?;
     renumber_aggs_walk(agg_having, &mut seen)?;
-    let gpks = node_get(47, root, 2)[0];
-    if !hashed && pg_try(103, &[gpks, node_get(51, in_p, 0)[3], 0, 4])?[0] == 0 {
+    let gpks = read::planner_group_keys(root);
+    if !hashed && pg_try(103, &[gpks, read::path_keys(in_p), 0, 4])?[0] == 0 {
         in_p = pg_try(
             97,
             &[root, input_rel, in_p, gpks, (-1.0f64).to_bits(), 0, 0],
@@ -305,9 +306,9 @@ pub fn postgres_join_path_impl(p: *mut CAggPlan) -> Result<u64, SiftError> {
     // SAFETY: `p` is valid.
     let ap = unsafe { &*p };
     let root = p2u(ap.root);
-    let parse = node_get(47, root, 0)[0];
-    let q2 = node_get(1, parse, 2);
-    let tf = f64::from_bits(node_get(47, root, 5)[1]);
+    let parse = read::planner_parse(root);
+    let q2 = nodes::ordering(parse);
+    let tf = f64::from_bits(nodes::planner_limits(root as *const _)[1]);
     if tf != 0.0
         || q2[2] != 0
         || q2[3] != 0
@@ -317,7 +318,7 @@ pub fn postgres_join_path_impl(p: *mut CAggPlan) -> Result<u64, SiftError> {
     }
     let native = crate::plan::host::pg::make_or_copy(26, p2u(ap.out) as *mut _)? as u64;
     let mut pl = 0u64;
-    for &path in crate::plan::cte::leaf::p_list_slice(node_get(48, p2u(ap.out), 1)[2]) {
+    for &path in crate::plan::cte::leaf::p_list_slice(read::relopt_pathlist(p2u(ap.out))) {
         if invoke::call!(sift_agg_join_has_custom_path, bool_ptr, path)? == 0 {
             pl = lappend(pl, path)?;
         }
@@ -325,11 +326,11 @@ pub fn postgres_join_path_impl(p: *mut CAggPlan) -> Result<u64, SiftError> {
     if pl == 0 {
         return Ok(0);
     }
-    node_set(23, native, 1, pl, 0);
+    set::paths(native, pl, 0);
     let _ = pg_try(103, &[native, 0, 0, 1])?;
-    let best = node_get(48, native, 1)[3];
-    let bpks = node_get(51, best, 0)[3];
-    let p2 = node_get(47, root, 2);
+    let best = read::relopt_cheapest_total_path(native);
+    let bpks = read::path_keys(best);
+    let p2 = nodes::planner_keys(root as *const _);
     if pg_try(103, &[p2[1], bpks, 0, 4])?[0] == 0
         || pg_try(103, &[p2[2], bpks, 0, 4])?[0] == 0
         || pg_try(103, &[p2[3], bpks, 0, 4])?[0] == 0
@@ -347,10 +348,10 @@ pub fn postgres_join_path_impl(p: *mut CAggPlan) -> Result<u64, SiftError> {
 }
 
 pub fn price_distinct_sorts_impl(root: u64, out_rel: u64) -> Result<(), SiftError> {
-    if (node_get(47, root, 4)[0] >> 32) as i32 == 0 {
+    if (nodes::planner_global(root as *const _)[0] >> 32) as i32 == 0 {
         return Ok(());
     }
-    let pl = node_get(48, out_rel, 1)[2];
+    let pl = read::relopt_pathlist(out_rel);
     let host = PtRestHost::new(&path_build_ext);
     let mut out = [0u64; 2];
     run_plan_tail_entry(34, &host, &[root, pl], &mut out)?;
@@ -482,7 +483,7 @@ pub unsafe extern "C" fn sift_agg_make_parallel_path(
                 p2u(custom_private),
                 p2u(custom_paths),
             )?;
-            node_set(23, p, 7, 3, i64::from(nworkers) as u64);
+            set::parallelism(p, 3, i64::from(nworkers) as u64);
             Ok(p)
         })
     })
@@ -493,8 +494,8 @@ pub unsafe extern "C" fn sift_agg_stage_target(
     stage: u32,
     output_rel: *mut sift_abi::HostRelOptInfo,
 ) {
-    let t = node_get(47, p2u(root), 100 + u64::from(stage))[0];
-    node_set(23, p2u(output_rel), 0, t, 0);
+    let t = nodes::upper_target(p2u(root), u64::from(stage));
+    set::rel_target(p2u(output_rel), t);
 }
 
 pub unsafe extern "C" fn sift_agg_collect_params(n: *mut c_void, out: *mut *mut c_void) -> bool {
@@ -536,17 +537,17 @@ pub unsafe extern "C" fn sift_agg_plan_scan(
     u2p(unsafe {
         run_pg(0u64, || {
             let cs = crate::plan::host::pg::make_or_copy(22, core::ptr::null_mut())? as u64;
-            let b0 = node_get(51, p2u(best), 0);
-            let b2 = node_get(51, p2u(best), 2);
-            node_set(23, cs, 12, p2u(tlist), 0);
-            node_set(23, cs, 15, b2[3], (b0[0] >> 17) & 1);
-            node_set(23, cs, 13, list_nth(b2[2], 1)?, b2[2]);
+            let b0 = nodes::path(best.cast());
+            let b2 = nodes::path_children(best.cast());
+            set::plan_output(cs, p2u(tlist), 0);
+            set::scan_flags(cs, b2[3], (b0[0] >> 17) & 1);
+            set::scan_output(cs, list_nth(b2[2], 1)?, b2[2]);
             let mut ce = 0u64;
             collect_params_impl(p2u(exprs), &mut ce)?;
-            node_set(23, cs, 16, ce, 0);
-            node_set(23, cs, 14, 0, p2u(methods));
-            let ro = lappend_oid(node_get(47, p2u(root), 4)[3], indexoid)?;
-            node_set(23, p2u(root), 10, ro, 0);
+            set::scan_exprs(cs, ce);
+            set::scan_children(cs, 0, p2u(methods));
+            let ro = lappend_oid(nodes::planner_global(root.cast())[3], indexoid)?;
+            set::relation_oids(p2u(root), ro);
             Ok(cs)
         })
     })
@@ -566,12 +567,12 @@ pub unsafe extern "C" fn sift_agg_scan_tlist(
             for &n in crate::plan::cte::leaf::p_list_slice(vs) {
                 let t = tag_of(n);
                 let is_var = t == TAG_VAR && {
-                    let v0 = node_get(11, n, 0);
+                    let v0 = nodes::var(n);
                     (v0[0] as u32) == relid && (v0[2] as u32) == 0
                 };
-                let plain_var = is_var && bms_is_empty(node_get(11, n, 1)[1]);
+                let plain_var = is_var && bms_is_empty(read::var_nulling(n));
                 let bit = if plain_var {
-                    (node_get(11, n, 0)[1] as i64 as i32) - FIRST_LOW_INVALID_HEAP_ATTNO
+                    (read::var_attno(n) as i64 as i32) - FIRST_LOW_INVALID_HEAP_ATTNO
                 } else {
                     0
                 };

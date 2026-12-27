@@ -26,23 +26,7 @@ use crate::cte_plan::left_spine::SPINE_PROOF_DISTINCT;
 use crate::cte_plan::left_spine::SPINE_PROOF_NONEMPTY;
 use crate::cte_plan::left_spine::const_pair_matches;
 use crate::cte_plan::left_spine::spine_hop_query_step;
-use crate::cte_plan::pg::EX_ANDS_IMPLICIT;
-use crate::cte_plan::pg::EX_CONTAIN_VAR;
-use crate::cte_plan::pg::EX_EQUAL;
-use crate::cte_plan::pg::EX_GET_TLE;
-use crate::cte_plan::pg::EX_MAY_RAISE;
-use crate::cte_plan::pg::EX_OUTER_REF;
-use crate::cte_plan::pg::EX_PULL_VARNOS;
-use crate::cte_plan::pg::EX_PULL_VARS;
-use crate::cte_plan::pg::EX_RELIDS_JT;
-use crate::cte_plan::pg::EX_REPLACES;
-use crate::cte_plan::pg::EX_UNNULLABLE;
-use crate::cte_plan::pg::EX_VOLATILE;
-use crate::cte_plan::pg::PG_CTE;
-use crate::cte_plan::pg::PG_FIELDS;
-use crate::cte_plan::pg::PG_TAG;
 use crate::cte_plan::pg::PgAstExt;
-use crate::cte_plan::pg::PgAstHost;
 use crate::cte_plan::pg::RF_HAS_SEC;
 use crate::cte_plan::pg::RF_LATERAL;
 use crate::cte_plan::pg::RF_SELF_REF;
@@ -58,6 +42,7 @@ use crate::cte_plan::pg::TAG_OP;
 use crate::cte_plan::pg::TAG_REF;
 use crate::cte_plan::pg::TAG_SETOP;
 use crate::cte_plan::pg::TAG_VAR;
+use crate::cte_plan::pg::{CteRead, PgAstHost};
 
 pub use crate::cte_plan::left_lat_engine::run_from_contains_rti;
 pub use crate::cte_plan::left_lat_engine::run_lat_fn_after_body;
@@ -79,7 +64,7 @@ pub(crate) struct ConstInfo {
 }
 
 fn read_const<H: PgAstHost>(h: &mut H, ptr: u64) -> Result<ConstInfo, H::Error> {
-    let f = h.pg(PG_FIELDS, ptr, 0, 6)?;
+    let f = h.ast().const_fields(ptr)?;
     Ok(ConstInfo {
         ptr,
         is_null: f[0] != 0,
@@ -103,7 +88,7 @@ fn consts_equal<H: PgAstHost>(
             false,
         ));
     }
-    let eq = h.expr_bool(EX_EQUAL, a.ptr, b.ptr)?;
+    let eq = h.ast().equal(a.ptr, b.ptr)?;
     Ok(const_pair_matches(
         allow_null_eq,
         false,
@@ -123,13 +108,13 @@ pub(crate) fn run_values_multi<H: PgAstHost>(
     if tracked.is_empty() || rte == 0 {
         return Ok(false);
     }
-    let ri = h.pg(crate::cte_plan::pg::PG_RTE, rte, 0, 0)?;
+    let ri = h.ast().rte_fields(rte)?;
     let vlists = ri[1];
     let nrows = h.list_len(vlists)?;
     if nrows < 2
-        || h.expr_bool(EX_VOLATILE, vlists, 0)?
-        || h.expr_bool(EX_REPLACES, vlists, 0)?
-        || h.expr_bool(EX_OUTER_REF, vlists, 0)?
+        || h.ast().volatile(vlists)?
+        || h.ast().replaces(vlists)?
+        || h.ast().outer_ref(vlists)?
     {
         return Ok(false);
     }
@@ -150,12 +135,12 @@ pub(crate) fn run_values_multi<H: PgAstHost>(
             if h.tag(folded)? != TAG_CONST {
                 continue;
             }
-            if h.pg(PG_FIELDS, folded, 0, 6)?[0] != 0 {
+            if h.ast().const_fields(folded)?[0] != 0 {
                 continue;
             }
             if first == 0 {
                 first = folded;
-            } else if !h.expr_bool(EX_EQUAL, first, folded)? {
+            } else if !h.ast().equal(first, folded)? {
                 col_multi = true;
                 break;
             }
@@ -197,7 +182,7 @@ pub fn run_rte_subquery<H: PgAstHost>(
             let n = h.list_len(ctes)?;
             for i in 0..n {
                 let cte = h.list_nth(ctes, i)?;
-                let ci = h.pg(PG_CTE, cte, ri[3], 0)?;
+                let ci = h.ast().cte_fields(cte, ri[3])?;
                 let cf = ci[0];
                 if (cf & 8) != 0
                     && (cf & 1) != 0
@@ -233,7 +218,7 @@ pub fn run_left_nonempty_walk<H: PgAstHost>(
         if node == 0 || q == 0 || h.tag(node)? != TAG_REF {
             break;
         }
-        let rti = h.pg(PG_FIELDS, node, 0, 0)?[0] as i32;
+        let rti = h.ast().range_ref(node)?;
         let Some(ri) = h.rt_fetch(q, rti)? else {
             break;
         };
@@ -276,22 +261,22 @@ pub fn run_left_nonempty_walk<H: PgAstHost>(
         if act != SPINE_ACT_CONTINUE {
             break;
         }
-        let fl = h.pg(PG_FIELDS, qi[2], 0, 1)?[0];
+        let fl = h.ast().from_fields(qi[2])?[0];
         node = h.list_nth(fl, 0)?;
         if need_multi {
             if h.tag(node)? != TAG_REF || tracked.is_empty() {
                 break;
             }
-            let inner_rti = h.pg(PG_FIELDS, node, 0, 0)?[0] as i32;
+            let inner_rti = h.ast().range_ref(node)?;
             let mut next_tracked = BTreeSet::new();
             let mut map_ok = true;
             for &att in &tracked {
-                let te = h.expr_u64(EX_GET_TLE, qi[3], att as u64)?;
+                let te = h.ast().get_tle(qi[3], att as u64)?;
                 if te == 0 {
                     map_ok = false;
                     break;
                 }
-                let tf = h.pg(PG_FIELDS, te, 0, 4)?;
+                let tf = h.ast().target_fields(te)?;
                 if tf[2] != 0 {
                     map_ok = false;
                     break;
@@ -300,14 +285,14 @@ pub fn run_left_nonempty_walk<H: PgAstHost>(
                     map_ok = false;
                     break;
                 };
-                let vars = h.expr_u64(EX_PULL_VARS, folded, 0)?;
+                let vars = h.ast().pull_vars(folded)?;
                 let nv = h.list_len(vars)?;
                 if nv == 0 {
                     map_ok = false;
                 }
                 for i in 0..nv {
                     let v = h.list_nth(vars, i)?;
-                    let vf = h.pg(PG_FIELDS, v, 0, 5)?;
+                    let vf = h.ast().var_fields(v)?;
                     if vf[2] != 0 || vf[0] as i32 != inner_rti || (vf[1] as i32) <= 0 {
                         map_ok = false;
                         break;
@@ -338,14 +323,14 @@ pub fn run_grouped_setop<H: PgAstHost>(
 ) -> Result<bool, H::Error> {
     let t = h.tag(node)?;
     if t == TAG_REF {
-        let rti = h.pg(PG_FIELDS, node, 0, 0)?[0] as i32;
+        let rti = h.ast().range_ref(node)?;
         let Some((sub, sub_stack)) = run_rte_subquery(h, parent, stack, rti, true)? else {
             return Ok(false);
         };
         return run_grouped_barrier(h, sub, &sub_stack, depth + 1);
     }
     if t == TAG_SETOP {
-        let sf = h.pg(PG_FIELDS, node, 0, 3)?;
+        let sf = h.ast().set_fields(node)?;
         return Ok(sf[0] != 0
             && run_grouped_setop(h, parent, stack, sf[1], depth)?
             && run_grouped_setop(h, parent, stack, sf[2], depth)?);
@@ -382,13 +367,13 @@ pub fn run_grouped_barrier<H: PgAstHost>(
     {
         return Ok(false);
     }
-    let fl = h.pg(PG_FIELDS, qi[2], 0, 1)?[0];
-    let inner_rti = h.pg(PG_FIELDS, h.list_nth(fl, 0)?, 0, 0)?[0] as i32;
+    let fl = h.ast().from_fields(qi[2])?[0];
+    let inner_rti = h.ast().range_ref(h.list_nth(fl, 0)?)?;
     let ntl = h.list_len(qi[3])?;
     let mut seen = BTreeSet::new();
     for i in 0..ntl {
         let te = h.list_nth(qi[3], i)?;
-        let tf = h.pg(PG_FIELDS, te, 0, 4)?;
+        let tf = h.ast().target_fields(te)?;
         if tf[2] != 0 {
             continue;
         }
@@ -396,7 +381,7 @@ pub fn run_grouped_barrier<H: PgAstHost>(
         if et != TAG_VAR {
             return Ok(false);
         }
-        let vf = h.pg(PG_FIELDS, eu, 0, 5)?;
+        let vf = h.ast().var_fields(eu)?;
         let att = vf[1] as i32;
         if vf[2] != 0 || vf[0] as i32 != inner_rti || att <= 0 || !seen.insert(att) {
             return Ok(false);
@@ -430,7 +415,7 @@ pub fn run_projection_source<H: PgAstHost>(
         let Some(folded) = h.fold_spine(ri[1])? else {
             return Ok(false);
         };
-        return Ok(!h.expr_bool(EX_MAY_RAISE, folded, 0)?);
+        return Ok(!h.ast().may_raise(folded)?);
     }
     let Some((sub, sub_stack)) = run_rte_subquery(h, q, stack, rti, false)? else {
         return Ok(false);
@@ -466,7 +451,7 @@ pub(crate) fn run_resolve_const_setop<H: PgAstHost>(
     }
     let t = h.tag(node)?;
     if t == TAG_REF {
-        let rti = h.pg(PG_FIELDS, node, 0, 0)?[0] as i32;
+        let rti = h.ast().range_ref(node)?;
         let Some(ri) = h.rt_fetch(parent, rti)? else {
             return Ok(None);
         };
@@ -479,7 +464,7 @@ pub(crate) fn run_resolve_const_setop<H: PgAstHost>(
         return run_resolve_const_col(h, sub, &sub_stack, attno, depth + 1);
     }
     if t == TAG_SETOP {
-        let sf = h.pg(PG_FIELDS, node, 0, 3)?;
+        let sf = h.ast().set_fields(node)?;
         if sf[0] == 0 {
             return Ok(None);
         }
@@ -507,7 +492,7 @@ pub(crate) fn run_resolve_const_var<H: PgAstHost>(
     if depth > 16 || q == 0 || v == 0 {
         return Ok(None);
     }
-    let vf = h.pg(PG_FIELDS, v, 0, 5)?;
+    let vf = h.ast().var_fields(v)?;
     let varno = vf[0] as i32;
     let attno = vf[1] as i32;
     if vf[2] != 0 || attno < 1 {
@@ -570,14 +555,14 @@ pub(crate) fn run_resolve_const_expr<H: PgAstHost>(
     if ut == TAG_CONST {
         return Ok(Some(read_const(h, u)?));
     }
-    if !h.expr_bool(EX_CONTAIN_VAR, u, 0)?
+    if !h.ast().contain_var(u)?
         && let Some(folded) = h.fold_spine(u)?
         && h.tag(folded)? == TAG_CONST
     {
         return Ok(Some(read_const(h, folded)?));
     }
     if ut == TAG_VAR {
-        let vf = h.pg(PG_FIELDS, u, 0, 5)?;
+        let vf = h.ast().var_fields(u)?;
         let varno = vf[0] as i32;
         let attno = vf[1] as i32;
         if vf[2] == 0
@@ -590,7 +575,7 @@ pub(crate) fn run_resolve_const_expr<H: PgAstHost>(
             return run_resolve_const_expr(h, q, stack, gexpr, depth + 1);
         }
         let jt = h.qinfo(q)?[2];
-        if h.expr_bool(EX_UNNULLABLE, jt, varno as u64)? {
+        if h.ast().unnullable(jt, varno as u64)? {
             return run_resolve_const_var(h, q, stack, u, depth);
         }
     }
@@ -619,11 +604,11 @@ pub(crate) fn run_resolve_const_col<H: PgAstHost>(
         let setop = h.qinfo2(q)?[0];
         return run_resolve_const_setop(h, q, stack, setop, attno, depth);
     }
-    let te = h.expr_u64(EX_GET_TLE, qi[3], attno as u64)?;
+    let te = h.ast().get_tle(qi[3], attno as u64)?;
     if te == 0 {
         return Ok(None);
     }
-    let tf = h.pg(PG_FIELDS, te, 0, 4)?;
+    let tf = h.ast().target_fields(te)?;
     if tf[2] != 0 {
         return Ok(None);
     }
@@ -646,7 +631,7 @@ pub(crate) fn run_conjunct_tautology<H: PgAstHost>(
     rrels: u64,
     c: u64,
 ) -> Result<bool, H::Error> {
-    let tg = h.pg(PG_TAG, c, 0, 0)?;
+    let tg = h.ast().node_info(c, false)?;
     let (ns, op) = if tg[0] == TAG_NOT && tg[1] != 0 && h.tag(tg[1])? == TAG_DISTINCT {
         (true, tg[1])
     } else if tg[0] == TAG_OP {
@@ -654,7 +639,7 @@ pub(crate) fn run_conjunct_tautology<H: PgAstHost>(
     } else {
         return Ok(false);
     };
-    let of = h.pg(PG_FIELDS, op, 0, 7)?;
+    let of = h.ast().operator_fields(op)?;
     if of[2] == 0 || of[3] == 0 {
         return Ok(false);
     }
@@ -663,8 +648,8 @@ pub(crate) fn run_conjunct_tautology<H: PgAstHost>(
     if at != TAG_VAR || bt != TAG_VAR {
         return Ok(false);
     }
-    let va = h.pg(PG_FIELDS, a, 0, 5)?;
-    let vb = h.pg(PG_FIELDS, b, 0, 5)?;
+    let va = h.ast().var_fields(a)?;
+    let vb = h.ast().var_fields(b)?;
     let sides = (h.bms_has(lrels, va[0] as i32)? && h.bms_has(rrels, vb[0] as i32)?)
         || (h.bms_has(lrels, vb[0] as i32)? && h.bms_has(rrels, va[0] as i32)?);
     if va[2] != 0 || vb[2] != 0 || !sides {
@@ -689,7 +674,7 @@ pub fn run_left_spine_ok<H: PgAstHost>(
     if j == 0 {
         return Ok(false);
     }
-    let jf = h.pg(PG_FIELDS, j, 0, 2)?;
+    let jf = h.ast().join_fields(j)?;
     let (larg, rarg, quals) = (jf[1], jf[2], jf[3]);
     if quals == 0 || larg == 0 || h.tag(larg)? != TAG_REF {
         return Ok(false);
@@ -697,10 +682,10 @@ pub fn run_left_spine_ok<H: PgAstHost>(
     let Some(fq) = h.fold_spine(quals)? else {
         return Ok(false);
     };
-    if h.expr_bool(EX_OUTER_REF, fq, 0)?
-        || h.expr_bool(EX_REPLACES, fq, 0)?
-        || h.expr_bool(EX_VOLATILE, fq, 0)?
-        || h.expr_bool(EX_MAY_RAISE, fq, 0)?
+    if h.ast().outer_ref(fq)?
+        || h.ast().replaces(fq)?
+        || h.ast().volatile(fq)?
+        || h.ast().may_raise(fq)?
     {
         return Ok(false);
     }
@@ -708,23 +693,23 @@ pub fn run_left_spine_ok<H: PgAstHost>(
     if rarg == 0 || h.tag(rarg)? != TAG_REF {
         return Ok(false);
     }
-    let rrti = h.pg(PG_FIELDS, rarg, 0, 0)?[0] as i32;
+    let rrti = h.ast().range_ref(rarg)?;
     let Some((rsub, rstack)) = run_rte_subquery(h, q, stack, rrti, true)? else {
         return Ok(false);
     };
     if !run_grouped_barrier(h, rsub, &rstack, 0)? {
         return Ok(false);
     }
-    let l_rti = h.pg(PG_FIELDS, larg, 0, 0)?[0] as i32;
-    let lrels = h.expr_u64(EX_RELIDS_JT, larg, 0)?;
-    let rrels = h.expr_u64(EX_RELIDS_JT, rarg, 0)?;
-    let conjs = h.expr_u64(EX_ANDS_IMPLICIT, fq, 0)?;
+    let l_rti = h.ast().range_ref(larg)?;
+    let lrels = h.ast().relids_jt(larg)?;
+    let rrels = h.ast().relids_jt(rarg)?;
+    let conjs = h.ast().ands_implicit(fq)?;
     let nconj = h.list_len(conjs)?;
     let mut tracked = BTreeSet::new();
     let mut ok = true;
     for i in 0..nconj {
         let c = h.list_nth(conjs, i)?;
-        let vnos = h.expr_u64(EX_PULL_VARNOS, c, 0)?;
+        let vnos = h.ast().pull_varnos(c)?;
         let both = h.bms_overlap(vnos, lrels)? && h.bms_overlap(vnos, rrels)?;
         h.bms_free(vnos)?;
         if !both {
@@ -734,12 +719,12 @@ pub fn run_left_spine_ok<H: PgAstHost>(
         if run_conjunct_tautology(h, q, stack, lrels, rrels, c)? {
             continue;
         }
-        let qvars = h.expr_u64(EX_PULL_VARS, c, 0)?;
+        let qvars = h.ast().pull_vars(c)?;
         let nv = h.list_len(qvars)?;
         let mut has_lvar = false;
         for k in 0..nv {
             let v = h.list_nth(qvars, k)?;
-            let vf = h.pg(PG_FIELDS, v, 0, 5)?;
+            let vf = h.ast().var_fields(v)?;
             if vf[2] == 0 && vf[0] as i32 == l_rti {
                 if (vf[1] as i32) <= 0 {
                     ok = false;

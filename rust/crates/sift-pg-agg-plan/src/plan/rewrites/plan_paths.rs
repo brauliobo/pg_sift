@@ -22,11 +22,13 @@ use crate::plan::bridge::rewrite::{p2u, u2p};
 use crate::plan::consts::AGG_REFUSE_NO_SOURCE;
 use crate::plan::fuse::api::sift_agg_fuse_plan_ok;
 use crate::plan::host::client::fd_get;
+use crate::plan::host::client::read;
 use crate::plan::host::fields::{FD_SIFTSCOPEOPS_TOPK_PATHS, FD_SIFTSCOPEOPS_UPPER_PATHS};
 use crate::plan::host::invoke;
-use crate::plan::host::rewrite::node_get;
-use crate::plan::host::rewrite::node_set::node_set;
+use crate::plan::host::rewrite as nodes;
+use crate::plan::host::rewrite::set;
 use crate::plan::host::rewrite::throwing::pg_try;
+use crate::plan::host::snapshot;
 use crate::plan::ir::emit_cost::{sift_agg_plan_scan_cost, sift_agg_star_pass_cost};
 use crate::plan::ir::extract_grain::sift_agg_distinct_paths;
 use crate::plan::join::plan::lookup::sift_agg_lookup_paths;
@@ -80,8 +82,8 @@ fn format_lacks(p: &CAggPlan) -> Option<&'static [u8]> {
     unsafe {
         let ho = !p.ops.is_null();
         let (hz, ho_ord, hj, zbits, obits, jbits, pbits) = if ho {
-            let o0 = node_get(54, p2u(p.ops), 0);
-            let o1 = node_get(54, p2u(p.ops), 1);
+            let o0 = nodes::store_ops(p.ops.cast());
+            let o1 = nodes::features(p.ops.cast());
             (
                 o0[0] != 0,
                 o0[1] != 0,
@@ -157,8 +159,8 @@ pub fn add_join_path_impl(
         let root = p2u(ap.root);
         let rel = p2u(ap.rel);
         let out_rel = p2u(ap.out);
-        let parse = node_get(47, root, 0)[0];
-        let tuples = f64::from_bits(node_get(48, rel, 3)[1]);
+        let parse = read::planner_parse(root);
+        let tuples = f64::from_bits(nodes::relation_cost(rel)[1]);
         let input_rows = if !ap.xseed.is_null() && (*ap.xseed).elem.semi {
             pg_rows
         } else {
@@ -229,7 +231,7 @@ pub fn add_join_path_impl(
             return Ok(());
         }
         if !ap.text.is_null() {
-            let relid = node_get(48, rel, 0)[0] & 0xFFFF;
+            let relid = read::relopt_relid(rel) & 0xFFFF;
             let tsel = f64::from_bits(invoke::call!(
                 sift_agg_quals_sel,
                 f64_ptr_ptr_int,
@@ -266,7 +268,7 @@ pub fn add_join_path_impl(
             } else {
                 rel
             };
-            let tgt = node_get(48, out_rel, 2)[0];
+            let tgt = nodes::relation_target(out_rel)[0];
             postgres_path_for(root, inp, out_rel, tgt, having, groups, false)?
         } else {
             0
@@ -301,7 +303,7 @@ pub fn add_join_path_impl(
         } else {
             child_paths
         };
-        let gm = node_get(55, 0, 4)[0];
+        let gm = snapshot::plan_methods().group as u64;
         let cp = make_path_impl(out_rel, gm, 0.0, 0.0, rep_g * h_sel, 0, 0, cpaths)?;
         let _ = invoke::call!(sift_agg_scope_route_attach, void_ptr, p2u(p))?;
         let mut agg_rows = input_rows;
@@ -314,9 +316,9 @@ pub fn add_join_path_impl(
             p2u(&raw mut cp_st),
             p2u(&raw mut cp_tot)
         )?;
-        node_set(23, cp, 6, cp_st.to_bits(), cp_tot.to_bits());
+        set::path_cost(cp, cp_st.to_bits(), cp_tot.to_bits());
         ap.spec.prune_share_ppm = if !ap.scan.is_null() {
-            single_prune_share_ppm(f64::from_bits(node_get(54, p2u(ap.scan), 4)[0]))
+            single_prune_share_ppm(f64::from_bits(nodes::range_prune(p2u(ap.scan))[0]))
         } else {
             0
         };
@@ -345,8 +347,8 @@ pub fn add_join_path_impl(
             extra_total,
             preagg_scale,
         );
-        let cp1 = node_get(51, cp, 1);
-        let force = node_get(55, 0, 1)[1] != 0;
+        let cp1 = nodes::path_cost(cp as *const _);
+        let force = snapshot::planner_settings().flags & 2 != 0;
         if !ap.elem_rel.is_null()
             && !force
             && invoke::call!(sift_agg_unnest_native_wins, bool_ptr_f64, p2u(p), cp1[1])? != 0
@@ -354,7 +356,7 @@ pub fn add_join_path_impl(
             return Ok(());
         }
         if ap.spec.derived_list_uncovered_share < 1.0 && ap.spec.topk == 0 && ap.dead_dim_idx >= 0 {
-            let rkind = ((node_get(48, rel, 0)[0] >> 16) & 0xFF) as u32;
+            let rkind = ((nodes::relation(rel as *const _)[0] >> 16) & 0xFF) as u32;
             let mode = if ap.is_table || rkind == crate::plan::abi::rewrite::RELOPT_BASEREL {
                 1
             } else {
@@ -399,7 +401,7 @@ pub fn add_join_path_impl(
             agg_rows.to_bits(),
             p2u(&raw mut need)
         )?);
-        let max_par = node_get(55, 0, 0)[3] as i64 as i32;
+        let max_par = snapshot::planner_settings().max_workers as i32;
         let (fin_st, fin_tot, groups_est, try_par, par_safe_base) = join_path_finalize_costs(
             f64::from_bits(cp1[1]),
             f64::from_bits(cp1[2]),
@@ -415,10 +417,10 @@ pub fn add_join_path_impl(
             path_avgs,
             postgres,
             max_par,
-            node_get(47, root, 0)[1] != 0,
+            read::planner_parent(root) != 0,
         );
         ap.spec.groups_est = groups_est;
-        node_set(23, cp, 6, fin_st.to_bits(), fin_tot.to_bits());
+        set::path_cost(cp, fin_st.to_bits(), fin_tot.to_bits());
         let serial_total = sift_agg_forced(fin_tot);
         let open_c = f64::from_bits(invoke::call!(
             sift_agg_open_cost,
@@ -478,16 +480,16 @@ pub fn add_join_path_impl(
                 having,
                 child_paths
             )? != 0;
-        let old_pa = (node_get(51, cp, 0)[0] >> 16) & 1;
-        node_set(23, cp, 7, old_pa | (u64::from(psafe) << 1), 0);
+        let old_pa = (nodes::path(cp as *const _)[0] >> 16) & 1;
+        set::parallelism(cp, old_pa | (u64::from(psafe) << 1), 0);
         ap.spec.date_range_raises = false;
         ap.spec.fuse_paths_flags = 0;
-        let p0 = node_get(47, root, 0);
-        let p1 = node_get(47, root, 1);
-        let p4 = node_get(47, root, 4);
-        let q0 = node_get(1, parse, 0);
-        let q1 = node_get(1, parse, 1);
-        let q3 = node_get(1, parse, 3);
+        let p0 = nodes::planner(root as *const _);
+        let p1 = nodes::planner_relations(root as *const _);
+        let p4 = nodes::planner_global(root as *const _);
+        let q0 = nodes::query(parse);
+        let q1 = nodes::grouping(parse);
+        let q3 = nodes::dependencies(parse);
         if p0[1] == 0
             && q1[3] == 0
             && q3[0] == 0
@@ -506,7 +508,7 @@ pub fn add_join_path_impl(
             )? == 0;
         }
         let pk = crate::ile::host_spec::spec_pack_impl(&raw const ap.spec)? as u64;
-        node_set(23, cp, 8, list_make3(pk, p2u(ap.scan_tlist), having)?, 0);
+        set::custom_private(cp, list_make3(pk, p2u(ap.scan_tlist), having)?);
         ap.spec.serial_because = ptr::null();
         ap.spec.lock_k = 0;
         ap.spec.derived_preagg = 0;
@@ -516,7 +518,7 @@ pub fn add_join_path_impl(
         ap.spec.derived_list_veto = ptr::null_mut();
         ap.spec.derived_quals_implied = false;
         ap.spec.prune_share_ppm = 0;
-        let cp_tot_fin = f64::from_bits(node_get(51, cp, 1)[2]);
+        let cp_tot_fin = f64::from_bits(read::path_total(cp));
         if arms_noted {
             let norm_c = f64::from_bits(invoke::call!(
                 sift_agg_normal_cost,
@@ -561,7 +563,7 @@ pub fn add_group_path_impl(
 ) -> Result<(), SiftError> {
     let rows = unsafe {
         (*p).out = u2p(output_rel);
-        f64::from_bits(node_get(48, p2u((*p).rel), 3)[0])
+        f64::from_bits(nodes::relation_cost(p2u((*p).rel))[0])
     };
     add_join_path_impl(p, group_exprs, having, 0, 0.0, 0.0, rows)
 }
@@ -590,11 +592,11 @@ pub fn scan_paths_impl(
             0.0f64.to_bits(),
             (-1.0f64).to_bits()
         )?;
-    } else if extra != 0 && (node_get(47, root, 4)[0] >> 32) as i32 > 0 {
+    } else if extra != 0 && (nodes::planner_global(root as *const _)[0] >> 32) as i32 > 0 {
         price_distinct_sorts_impl(root, output_rel)?;
     }
     for i in 0..nsrc {
-        let sp = node_get(56, srcs, (i + 1) as u64)[0];
+        let sp = nodes::source_at(srcs, i as u64);
         let _ = invoke::call!(
             sift_agg_source_group_path,
             void_ptr_ptr_ptr_ptr_ptr_ptr,
@@ -615,8 +617,8 @@ pub fn upper_paths_impl(
     output_rel: u64,
     extra: u64,
 ) -> Result<(), SiftError> {
-    let ur = node_get(55, 0, 6);
-    if stage == ur[1] as u32 {
+    let ur = snapshot::planner_constants();
+    if stage == ur.distinct as u32 {
         let _ = invoke::call!(
             sift_agg_distinct_paths,
             void_ptr_ptr_ptr,
@@ -626,15 +628,15 @@ pub fn upper_paths_impl(
         )?;
         return Ok(());
     }
-    if stage == ur[2] as u32 {
-        if node_get(55, 0, 1)[0] != 0 {
+    if stage == ur.ordered as u32 {
+        if snapshot::planner_settings().flags & 1 != 0 {
             topk_paths_impl(root, input_rel, output_rel)?;
             add_rows_paths_impl(root, input_rel, output_rel)?;
         }
         for i in 0..sift_store_ops_count() {
             let ops = sift_store_ops_at(i);
             if !ops.is_null() {
-                let sc = node_get(54, p2u(ops), 0)[3];
+                let sc = nodes::store_ops(ops.cast())[3];
                 if sc != 0 {
                     let tp_fn: *mut c_void = u2p(fd_get(u2p(sc), FD_SIFTSCOPEOPS_TOPK_PATHS));
                     if !tp_fn.is_null() {
@@ -645,16 +647,16 @@ pub fn upper_paths_impl(
         }
         return Ok(());
     }
-    if stage != ur[0] as u32 {
+    if stage != ur.group_agg as u32 {
         return Ok(());
     }
     let _ = invoke::call!(sift_agg_note_normal, void_ptr, output_rel)?;
-    let ir0 = node_get(48, input_rel, 0);
+    let ir0 = nodes::relation(input_rel as *const _);
     let is_dummy = ((ir0[0] >> 48) & 1) != 0;
     let kind = ((ir0[0] >> 16) & 0xFF) as u32;
     if is_dummy {
         let msg = b"PostgreSQL proved the input holds no row\0";
-        let tups = node_get(48, input_rel, 3)[1];
+        let tups = nodes::relation_cost(input_rel)[1];
         let _ = invoke::call!(
             sift_agg_arm_refused_rows,
             void_ptr_u32_ptr_f64,
@@ -669,7 +671,7 @@ pub fn upper_paths_impl(
             for i in 0..sift_store_ops_count() {
                 let ops = sift_store_ops_at(i);
                 if !ops.is_null() {
-                    let sc = node_get(54, p2u(ops), 0)[3];
+                    let sc = nodes::store_ops(ops.cast())[3];
                     if sc != 0 {
                         let up_fn: *mut c_void = u2p(fd_get(u2p(sc), FD_SIFTSCOPEOPS_UPPER_PATHS));
                         if !up_fn.is_null() {
@@ -742,16 +744,15 @@ pub fn upper_paths_impl(
             let adj = if kind != RELOPT_OTHER_MEMBER_REL {
                 e
             } else {
-                let top_id = bms_singleton_member(node_get(48, input_rel, 5)[1])?;
+                let top_id = bms_singleton_member(nodes::lateral_relations(input_rel)[1])?;
                 let top_rel = pg_try(116, &[root, top_id as u64, 0, 0, 0])?[0];
                 pg_try(116, &[root, e, input_rel, top_rel, 5])?[0]
             };
             group_exprs = lappend(group_exprs, adj)?;
         }
-        let ps = node_get(48, input_rel, 4)[2];
+        let ps = read::relopt_scheme(input_rel);
         let inh = ps != 0
-            && ((node_get(2, pg_try(116, &[ir0[0] & 0xFFFF, root, 0, 0, 8])?[0], 0)[0] >> 16) & 1)
-                != 0;
+            && ((nodes::rte(pg_try(116, &[ir0[0] & 0xFFFF, root, 0, 0, 8])?[0])[0] >> 16) & 1) != 0;
         if inh {
             partition_paths_impl(root, input_rel, output_rel, extra, group_exprs)?;
         } else {

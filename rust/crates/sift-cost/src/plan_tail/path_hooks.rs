@@ -528,7 +528,7 @@ pub(crate) fn run_distinct_key_presence<H: PlanTailHost>(h: &H, q: u64) -> Resul
     let need = PT_QF_SELECT | PT_QF_HAS_AGGS | PT_QF_HAS_GROUP;
     let forbid = PT_QF_HAS_ROWMARKS | PT_QF_HAS_SETOP;
     if (qi.flags & need) == need && (qi.flags & forbid) == 0 {
-        let qp1 = h.query_part(q, 1)?;
+        let qp1 = h.read_grouping(q)?;
         let has_gsets = (qi.flags & PT_QF_HAS_GSETS) != 0;
         let sets = if has_gsets {
             let sl = h.ext(
@@ -573,7 +573,7 @@ pub(crate) fn run_distinct_key_presence<H: PlanTailHost>(h: &H, q: u64) -> Resul
             }
             if changed {
                 let cur_tl = h.query_info(q)?.target_list;
-                let cur_hav = h.query_part(q, 1)?[2];
+                let cur_hav = h.read_grouping(q)?[2];
                 let still_aggs = h.aggs_of_level(cur_tl, 0)? || h.aggs_of_level(cur_hav, 0)?;
                 h.set_q_flags(q, PT_QF_HAS_AGGS, u64::from(still_aggs))?;
                 found = true;

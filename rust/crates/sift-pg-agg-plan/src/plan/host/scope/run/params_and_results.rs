@@ -191,7 +191,7 @@ pub fn star_plan(a: &mut SiftApArgs) -> Result<bool, SiftError> {
                 *nk_ptr = cur + 1;
                 cur as u64
             };
-            let sk = u2p(p2u(a.p[1]) + idx * struct_size(SZ_SCANKEYDATA));
+            let sk = a.p[1].wrapping_byte_add((idx * struct_size(SZ_SCANKEYDATA)) as usize);
             unsafe { ptr::write_bytes(sk.cast::<u8>(), 0, struct_size(SZ_SCANKEYDATA) as usize) };
             let (strat, arg) = if key.is_null() {
                 let st = int_val(q, 3) as u64;

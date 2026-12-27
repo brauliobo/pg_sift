@@ -501,7 +501,7 @@ pub fn set_arm_gate(
     clause: *mut c_void,
     index: i64,
 ) -> Result<(), SiftError> {
-    let ar = u2p(p2u(arms) + (index as u64) * struct_size(SZ_SIFTAGGSCANARM));
+    let ar = arms.wrapping_byte_add(((index as u64) * struct_size(SZ_SIFTAGGSCANARM)) as usize);
     fd_set(ar, FD_SIFTAGGSCANARM_GATE, 0);
     if !clause.is_null() {
         let ssz = struct_size(SZ_SIFTAGGSPEC) as usize;
