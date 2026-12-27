@@ -30,7 +30,7 @@ use crate::plan::cte::leaf::{
     NK_SUBLINK, NK_TE, NK_VAR, PG_CMD_SELECT, PG_RTE_CTE, PG_RTE_JOIN, PG_RTE_RELATION,
     PG_RTE_SUBQUERY, PG_RTE_VALUES, PG_SL_ARRAY, PG_SL_EXPR, QTW_IGNORE_CTE_SUBQUERIES,
     QTW_IGNORE_JOINALIASES, arr_set, fd_get, fd_set, node_tags, p_bms_add, p_bms_member, p_lappend,
-    p_list_free, p_list_len, p_list_make2, p_list_make3, p_list_nth, p_list_vec, pred, pred_full,
+    p_list_free, p_list_len, p_list_make2, p_list_make3, p_list_nth, p_list_slice, pred, pred_full,
     with_cstr,
 };
 use crate::plan::host::client::read;
@@ -254,7 +254,7 @@ where
         22 => fd_get(p, crate::plan::cte::leaf::FD_MAPP_PLANS),
         _ => 0,
     };
-    for c in p_list_vec(children) {
+    for &c in p_list_slice(children) {
         if plan_walk_rec(c, in_nl_inner, visit)? {
             return Ok(true);
         }
@@ -281,7 +281,7 @@ where
     if plan_walk_rec(fd_get(stmt, FD_PSTMT_TREE), false, visit)? {
         return Ok(true);
     }
-    for sp in p_list_vec(fd_get(stmt, FD_PSTMT_SUBPLANS)) {
+    for &sp in p_list_slice(fd_get(stmt, FD_PSTMT_SUBPLANS)) {
         if plan_walk_rec(sp, false, visit)? {
             return Ok(true);
         }
@@ -523,7 +523,7 @@ pub fn child_cols_read(
         folded_cache,
         cols: 0,
     };
-    for te in p_list_vec(read::query_target_list(q)) {
+    for &te in p_list_slice(read::query_target_list(q)) {
         if cte_kept(te, all, used) {
             let e = read::tle_expr(te);
             if guaranteed {
@@ -879,7 +879,7 @@ pub fn collect_and_clauses(quals: u64, out: &mut Vec<u64>) -> Result<(), SiftErr
     if k == crate::plan::cte::leaf::NK_BOOL
         && fd_get(quals, crate::plan::cte::leaf::FD_BOOL_OP) == crate::plan::cte::leaf::PG_BOOL_AND
     {
-        for arg in p_list_vec(fd_get(quals, crate::plan::cte::leaf::FD_BOOL_ARGS)) {
+        for &arg in p_list_slice(fd_get(quals, crate::plan::cte::leaf::FD_BOOL_ARGS)) {
             collect_and_clauses(arg, out)?;
         }
     } else {

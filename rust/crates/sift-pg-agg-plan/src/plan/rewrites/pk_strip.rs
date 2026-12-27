@@ -22,7 +22,6 @@ use crate::plan::bridge::pg::expr_type_mod_coll;
 use crate::plan::bridge::pg::lappend;
 use crate::plan::bridge::pg::list_len;
 use crate::plan::bridge::pg::list_nth;
-use crate::plan::bridge::pg::list_to_vec;
 use crate::plan::bridge::pg::make_ands_explicit;
 use crate::plan::bridge::pg::make_ands_implicit;
 use crate::plan::bridge::pg::make_null_const;
@@ -472,7 +471,7 @@ fn pk_ext_dispatch(
                     *k = replace_var_mut(*k, a, e_rti, cjrti, e_att, av, &mut depth)?;
                 }
                 let _ = query_replace_kids(a, kids.remaining(), flags)?;
-                for rte in list_to_vec(read::query_rtable(a))? {
+                for &rte in crate::plan::cte::leaf::p_list_slice(read::query_rtable(a)) {
                     if read::rte_kind(rte) == 3 {
                         let jv = node_get(2, rte, 2)[0];
                         if jv != 0 {

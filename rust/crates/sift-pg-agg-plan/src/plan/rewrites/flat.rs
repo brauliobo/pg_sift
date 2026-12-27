@@ -130,7 +130,7 @@ fn lateral_empty_defaults(s: u64) -> Result<(u64, bool, bool), SiftError> {
     let mut defs = 0u64;
     let mut ok = true;
     let mut any_nonnull = false;
-    for te in list_to_vec(node_get(1, s, 0)[3])? {
+    for &te in crate::plan::cte::leaf::p_list_slice(node_get(1, s, 0)[3]) {
         let t = node_get(28, te, 0);
         if (t[2] >> 32) != 0 {
             defs = lappend(defs, 0)?;
@@ -231,7 +231,7 @@ fn group_by_ties(
     let k = invoke::call!(sift_agg_topk_limit, int_ptr_ptr, g, p2u(&raw mut unique))? as i64 as i32;
     if k > 0 {
         let mut out_tl = 0u64;
-        for te in list_to_vec(node_get(1, g, 0)[3])? {
+        for &te in crate::plan::cte::leaf::p_list_slice(node_get(1, g, 0)[3]) {
             if (node_get(28, te, 0)[2] >> 32) != 0 {
                 junk = lappend(junk, te)?;
             } else {
@@ -241,7 +241,7 @@ fn group_by_ties(
         node_set(1, g, 2, out_tl, 0);
     }
     node_set(1, g, 0, make_ands_explicit(rest)?, 0);
-    for eq in list_to_vec(eqs)? {
+    for &eq in crate::plan::cte::leaf::p_list_slice(eqs) {
         let (_, inv, _) = run_key_eq(eq)?;
         let mut tl = node_get(1, g, 0)[3];
         let resno = list_len(tl) + 1;
@@ -269,7 +269,7 @@ fn group_by_ties(
             make_opclause(eo[0] as u32, BOOLOID, l, r, (eo[2] >> 32) as u32)?,
         )?;
     }
-    for te in list_to_vec(node_get(1, g, 0)[3])? {
+    for &te in crate::plan::cte::leaf::p_list_slice(node_get(1, g, 0)[3]) {
         let t = node_get(28, te, 0);
         let nm = if t[3] != 0 {
             t[3]
@@ -280,7 +280,7 @@ fn group_by_ties(
     }
     if k > 0 {
         let mut tl = node_get(1, g, 0)[3];
-        for te in list_to_vec(junk)? {
+        for &te in crate::plan::cte::leaf::p_list_slice(junk) {
             let rn = (list_len(tl) + 1) as i16;
             let sref = node_get(28, te, 0)[2] as u32;
             node_set(22, te, 1, rn as i64 as u64, u64::from(sref));
@@ -383,7 +383,7 @@ fn decor_mutator(n: u64, d: &mut DecorState) -> Result<u64, SiftError> {
                 let mut vars = 0u64;
                 if lookup {
                     let pvc = pg_try(51, &[node_get(1, g, 0)[3], 0, 0, 0])?[0];
-                    for v in list_to_vec(pvc)? {
+                    for &v in crate::plan::cte::leaf::p_list_slice(pvc) {
                         if !list_member(vars, v)? {
                             vars = lappend(vars, v)?;
                         }

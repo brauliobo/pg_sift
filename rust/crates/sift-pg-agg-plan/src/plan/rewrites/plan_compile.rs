@@ -178,7 +178,7 @@ fn compile_distinct_row(
         return Ok(false);
     }
     let mut n = 0usize;
-    for e in list_to_vec(args)? {
+    for &e in crate::plan::cte::leaf::p_list_slice(args) {
         let col = if n == 0 {
             &mut g.arg
         } else {
@@ -282,8 +282,8 @@ fn distinct_counts_rows(p: *const CAggPlan, unfiltered: u64) -> Result<bool, Sif
     let root = p2u(ap.root);
     let parse = node_get(47, root, 0)[0];
     let tl = node_get(1, parse, 0)[3];
-    let gsets = list_to_vec(node_get(1, parse, 1)[1])?;
-    for sgc in list_to_vec(node_get(47, root, 0)[2])? {
+    let gsets = crate::plan::cte::leaf::p_list_slice(node_get(1, parse, 1)[1]);
+    for &sgc in crate::plan::cte::leaf::p_list_slice(node_get(47, root, 0)[2]) {
         let e = pg_try(57, &[sgc, tl, 0, 0])?[0];
         let mut inner = e;
         while inner != 0 && tag_of(inner) == TAG_RELABEL {
@@ -447,7 +447,7 @@ pub fn compile_agg_native_impl(p: *mut CAggPlan, agg: u64) -> Result<bool, SiftE
         let prev_fc = ap.in_filter_case;
         if g.kind == SAGG_COUNT {
             let pvs = count_present_vars_impl(p2u(ap.root), unfiltered)?;
-            for y in list_to_vec(pvs)? {
+            for &y in crate::plan::cte::leaf::p_list_slice(pvs) {
                 arg = y;
                 if crate::plan::cte::cols_api::read_of_rs(p2u(p), arg, true, p2u(&raw mut g.arg))? {
                     break;
@@ -628,7 +628,7 @@ pub fn key_index_of(p: *const CAggPlan, sref: u32) -> Result<i32, SiftError> {
     // SAFETY: `p` is valid.
     let ap = unsafe { &*p };
     let gc = node_get(47, p2u(ap.root), 0)[2];
-    for (i, sgc) in list_to_vec(gc)?.into_iter().enumerate() {
+    for (i, &sgc) in crate::plan::cte::leaf::p_list_slice(gc).iter().enumerate() {
         if node_get(29, sgc, 0)[0] as u32 == sref {
             // SAFETY: `key_bit` has one entry per groupClause item.
             return Ok(unsafe { *ap.key_bit.add(i) });
@@ -685,7 +685,8 @@ pub fn compile_aggs(p: *mut CAggPlan, e: u64, order: i32) -> Result<bool, SiftEr
                 0,
             ],
         )?[0];
-        for mut n in list_to_vec(vs)? {
+        for &n in crate::plan::cte::leaf::p_list_slice(vs) {
+            let mut n = n;
             let t = tag_of(n);
             if t != TAG_AGGREF && t != TAG_GROUPING_FUNC {
                 continue;

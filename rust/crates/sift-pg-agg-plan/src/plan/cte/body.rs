@@ -478,7 +478,7 @@ impl CteBodyHost for PgCteHost {
     ) -> Result<(bool, Vec<PgPtr>), SiftError> {
         let mut lists = Vec::new();
         if pg_is_18_plus() {
-            for rte in p_list_vec(read::query_rtable(chk.0)) {
+            for &rte in crate::plan::cte::leaf::p_list_slice(read::query_rtable(chk.0)) {
                 let ge = fd_get(rte, FD_RTE_GROUPEXPRS);
                 if ge != 0 && pred(5, no_quals.0, ge, 0)? != 0 {
                     lists.push(PgPtr(ge));
@@ -490,7 +490,7 @@ impl CteBodyHost for PgCteHost {
             if gc != 0 {
                 let tl = read::query_target_list(chk.0);
                 let mut groups = 0u64;
-                for sgc in p_list_vec(gc) {
+                for &sgc in crate::plan::cte::leaf::p_list_slice(gc) {
                     groups = p_lappend(groups, pred(42, sgc, tl, 0)?)?;
                 }
                 if groups != 0 && pred(5, no_quals.0, groups, 0)? != 0 {
@@ -523,10 +523,10 @@ impl CteBodyHost for PgCteHost {
         if pg_is_18_plus() {
             return Ok(());
         }
-        let gvec = p_list_vec(groups.0);
+        let gvec = crate::plan::cte::leaf::p_list_slice(groups.0);
         let strip = |node: u64| -> Result<u64, SiftError> {
             mutate_expr(node, &mut |n| {
-                for &g in &gvec {
+                for &g in gvec {
                     if pg_equal(PgPtr(n), PgPtr(g))? {
                         return Ok(Some(pred(141, n, 0, 0)?));
                     }

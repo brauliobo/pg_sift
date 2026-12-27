@@ -730,7 +730,7 @@ PlannedStmt * cte_plan_union_buckets_alternative(SIFT_PLANNER_PARAMS, MemoryCont
 	return result;
 }
 
-AP_PG_CALL(sift_ap_join_callback, (uint64 index, void **out, SiftErrBuf *err),
+SiftStatus sift_ap_join_callback(uint64 index, void **out, SiftErrBuf *err) {
 	static void *const cbs[] = {
 		ap_j_fact_compile, ap_j_fact_add, ap_j_gjoin_flt, ap_j_par_build, ap_j_asof_next, ap_j_asof_ret,
 		ap_j_push_next, ap_j_batch_next, ap_j_batch_rst, ap_j_bagg_next, ap_j_bagg_rst, ap_j_rels_rst,
@@ -740,7 +740,10 @@ AP_PG_CALL(sift_ap_join_callback, (uint64 index, void **out, SiftErrBuf *err),
 		(void *) &sift_agg_sip_path_methods, (void *) &sift_agg_topn_path_methods, (void *) &sift_agg_two_path_methods
 	};
 
-	*out = index < lengthof(cbs) ? cbs[index] : NULL)
+	(void) err;
+	*out = index < lengthof(cbs) ? cbs[index] : NULL;
+	return SIFT_STATUS_OK;
+}
 AP_PG_CALL(sift_ap_left_join_paths, (void *planner, void *left_rel, void *right_rel, void *info, void *ids, SiftErrBuf *err),
 	PlannerInfo *root = (PlannerInfo *) planner;
 	RelOptInfo *outer = (RelOptInfo *) left_rel, *inner = (RelOptInfo *) right_rel;

@@ -32,7 +32,6 @@ use crate::plan::bridge::pg::lappend;
 use crate::plan::bridge::pg::lappend_oid;
 use crate::plan::bridge::pg::list_len;
 use crate::plan::bridge::pg::list_nth;
-use crate::plan::bridge::pg::list_to_vec;
 use crate::plan::bridge::pg::pg_equal;
 use crate::plan::bridge::pg::run_pg;
 use crate::plan::bridge::pg::tag_of;
@@ -174,7 +173,7 @@ pub fn spec_collect_params_impl(spec: *const CSiftAggSpec, out: &mut u64) -> Res
         collect_params_impl(ri[1], out)?;
         r = ri[0];
     }
-    for item in list_to_vec(p2u(sp.pgexpr))? {
+    for &item in crate::plan::cte::leaf::p_list_slice(p2u(sp.pgexpr)) {
         collect_params_impl(list_nth(item, 0)?, out)?;
     }
     if sp.ext.is_null() {
@@ -185,7 +184,7 @@ pub fn spec_collect_params_impl(spec: *const CSiftAggSpec, out: &mut u64) -> Res
     for n in [p2u(x.r#where), p2u(x.heap_where), p2u(x.jexpr)] {
         collect_params_impl(n, out)?;
     }
-    for tq in list_to_vec(p2u(x.test_quals))? {
+    for &tq in crate::plan::cte::leaf::p_list_slice(p2u(x.test_quals)) {
         for idx in 0..list_len(tq).min(4) {
             collect_params_impl(list_nth(tq, idx)?, out)?;
         }
@@ -318,7 +317,7 @@ pub fn postgres_join_path_impl(p: *mut CAggPlan) -> Result<u64, SiftError> {
     }
     let native = crate::plan::host::pg::make_or_copy(26, p2u(ap.out) as *mut _)? as u64;
     let mut pl = 0u64;
-    for path in list_to_vec(node_get(48, p2u(ap.out), 1)[2])? {
+    for &path in crate::plan::cte::leaf::p_list_slice(node_get(48, p2u(ap.out), 1)[2]) {
         if invoke::call!(sift_agg_join_has_custom_path, bool_ptr, path)? == 0 {
             pl = lappend(pl, path)?;
         }
@@ -573,7 +572,7 @@ pub unsafe extern "C" fn sift_agg_scan_tlist(
             let fl = PVC_INCLUDE_AGGREGATES | PVC_INCLUDE_WINDOWFUNCS | PVC_INCLUDE_PLACEHOLDERS;
             let vs = pg_try(51, &[p2u(exprs), fl as u64, 0, 0])?[0];
             let (mut tlist, mut seen_vars) = (0u64, 0u64);
-            for n in list_to_vec(vs)? {
+            for &n in crate::plan::cte::leaf::p_list_slice(vs) {
                 let t = tag_of(n);
                 let is_var = t == TAG_VAR && {
                     let v0 = node_get(11, n, 0);

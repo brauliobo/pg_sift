@@ -450,7 +450,10 @@ fn cols_ext(co: u64, op: u32, a: u64, b: u64, c: i32) -> Result<[u64; 4], SiftEr
                 let spec = fd_addr(p, FD_AP_SPEC);
                 let jmembers = fd_get(spec, FD_SPEC_JMEMBERS);
                 let mut found = false;
-                for (idx, kn) in p_list_vec(jmembers).into_iter().enumerate() {
+                for (idx, &kn) in crate::plan::cte::leaf::p_list_slice(jmembers)
+                    .iter()
+                    .enumerate()
+                {
                     if pg_equal(PgPtr(kn), PgPtr(mem))? {
                         fd_set(co, FD_COL_JMEMBER, (idx + 1) as u64)?;
                         out[0] = 1;
@@ -703,7 +706,7 @@ fn cols_ext(co: u64, op: u32, a: u64, b: u64, c: i32) -> Result<[u64; 4], SiftEr
                 }
             } else if c == 1 && fd_get(p, FD_AP_IS_TABLE) != 0 && node_tags(b).1 != NK_VAR {
                 let gens = load_generated_cols_rs(p)?;
-                for pair in p_list_vec(gens) {
+                for &pair in crate::plan::cte::leaf::p_list_slice(gens) {
                     if pg_equal(PgPtr(b), PgPtr(p_list_nth(pair, 0)))? && !unmatched_ns(p, b)? {
                         out[0] = 1;
                         out[1] = p_list_nth(pair, 1);

@@ -815,6 +815,11 @@ pub fn p_bms_members(b: u64) -> Vec<u32> {
     out
 }
 
+#[inline]
+pub fn p_list_slice<'a>(l: u64) -> &'a [u64] {
+    ap_host::ptr_list_slice(u2p(l).cast())
+}
+
 pub fn p_list_vec(l: u64) -> Vec<u64> {
     ap_host::ptr_list_vec(u2p(l).cast())
 }

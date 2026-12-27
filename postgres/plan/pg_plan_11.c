@@ -280,10 +280,23 @@ typedef struct RootColumnClauses {
 	double		   selectivity;
 } RootColumnClauses;
 
+static bool
+has_clause_on(const IndexPath *path, int col)
+{
+	foreach_node(IndexClause, ic, path->indexclauses)
+	{
+		if (ic->indexcol == col)
+			return true;
+	}
+	return false;
+}
+
 SiftStatus
 f2r_column_clauses(PlannerInfo *root, IndexPath *path, int col, RootColumnClauses *out,
 				   SiftErrBuf *err)
 {
+	if (path->indexclauses == NIL || !has_clause_on(path, col))
+		return SIFT_STATUS_OK;
 	SIFT_LEAF_TRY(
 		IndexOptInfo *index = path->indexinfo;
 		List		 *clauses = cost_clauses_on(path, col);

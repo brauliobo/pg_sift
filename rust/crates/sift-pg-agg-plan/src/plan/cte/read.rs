@@ -218,7 +218,10 @@ fn independent_agg_branch_rs(
 
 fn post_srf_whole_reader_rs(f: u64, rconds: u64, rti: u32, body: u64) -> Result<bool, SiftError> {
     let mut srf_rtis = 0u64;
-    for (idx, brte) in p_list_vec(read::query_rtable(body)).into_iter().enumerate() {
+    for (idx, &brte) in crate::plan::cte::leaf::p_list_slice(read::query_rtable(body))
+        .iter()
+        .enumerate()
+    {
         let bi = (idx + 1) as i32;
         if read::rte_kind(brte) == PG_RTE_FUNCTION
             && pred(5, body, fd_get(brte, FD_RTE_FUNCS), 0)? != 0
@@ -244,13 +247,13 @@ fn post_srf_whole_reader_rs(f: u64, rconds: u64, rti: u32, body: u64) -> Result<
         return Ok(false);
     }
     let btlist = read::query_target_list(body);
-    for cond in p_list_vec(rconds) {
+    for &cond in crate::plan::cte::leaf::p_list_slice(rconds) {
         if pred(6, f, cond, 0)? != 0 {
             p_bms_free(srf_rtis);
             return Ok(false);
         }
         let mut bvars = 0u64;
-        for v in p_list_vec(pred(103, cond, 0, 0)?) {
+        for &v in crate::plan::cte::leaf::p_list_slice(pred(103, cond, 0, 0)?) {
             if read::var_no(v) as u32 == rti && read::var_levelsup(v) == 0 {
                 let att = read::var_attno(v) as i32;
                 if att > 0 {
@@ -709,7 +712,7 @@ pub struct ReadersRaiseOut {
 }
 
 fn free_list_of_lists(lists: u64) {
-    for l in p_list_vec(lists) {
+    for &l in crate::plan::cte::leaf::p_list_slice(lists) {
         p_list_free(l);
     }
     p_list_free(lists);

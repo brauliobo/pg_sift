@@ -281,24 +281,6 @@ thread_local! {
     static HOST_ERR_POOL: HostErrPool = const { HostErrPool::new() };
 }
 
-struct HostErrLease<'a> {
-    pool: &'a HostErrPool,
-    eb: *mut SiftErrBuf,
-    heap: bool,
-}
-
-impl Drop for HostErrLease<'_> {
-    #[inline]
-    fn drop(&mut self) {
-        if !self.heap {
-            self.pool.depth.set(self.pool.depth.get() - 1);
-        } else {
-            // SAFETY: `self.eb` was allocated by `alloc_overflow_err_buf`.
-            unsafe { drop_overflow_err_buf(self.eb) };
-        }
-    }
-}
-
 #[cold]
 #[inline(never)]
 fn host_try_err(st: SiftStatus, eb: &SiftErrBuf) -> SiftError {
@@ -316,19 +298,6 @@ fn alloc_overflow_err_buf() -> *mut SiftErrBuf {
 unsafe fn drop_overflow_err_buf(ptr: *mut SiftErrBuf) {
     // SAFETY: `ptr` came from `Box::into_raw` in `alloc_overflow_err_buf`.
     drop(unsafe { Box::from_raw(ptr) });
-}
-
-#[inline]
-fn invoke_host(
-    eb: &mut SiftErrBuf,
-    f: impl FnOnce(&mut SiftErrBuf) -> SiftStatus,
-) -> Result<(), SiftError> {
-    let st = f(eb);
-    if st == SiftStatus::Ok {
-        Ok(())
-    } else {
-        Err(host_try_err(st, eb))
-    }
 }
 
 #[inline]
@@ -372,37 +341,54 @@ pub fn call_host(f: impl FnOnce(&mut SiftErrBuf) -> SiftStatus) -> Result<(), Si
     HOST_ERR_POOL.with(|pool| pool.run(f))
 }
 
+#[cold]
+#[inline(never)]
+fn host_try_err_and_clear(st: SiftStatus, eb: &mut SiftErrBuf) -> SiftError {
+    let err = host_try_err(st, eb);
+    eb.clear_header();
+    err
+}
+
+#[cold]
+#[inline(never)]
+unsafe fn finish_overflow_err(st: SiftStatus, eb: *mut SiftErrBuf) -> Result<(), SiftError> {
+    // SAFETY: `eb` came from `alloc_overflow_err_buf` and is uniquely owned here.
+    let res = if st == SiftStatus::Ok {
+        Ok(())
+    } else {
+        Err(host_try_err(st, unsafe { &*eb }))
+    };
+    // SAFETY: `eb` came from `alloc_overflow_err_buf` and is no longer referenced.
+    unsafe { drop_overflow_err_buf(eb) };
+    res
+}
+
 impl HostErrPool {
     #[inline]
-    fn lease(&self) -> HostErrLease<'_> {
+    fn run(&self, f: impl FnOnce(&mut SiftErrBuf) -> SiftStatus) -> Result<(), SiftError> {
         let d = self.depth.get();
-        if d < HOST_ERR_POOL_DEPTH {
+        let (eb, overflow) = if d < HOST_ERR_POOL_DEPTH {
             self.depth.set(d + 1);
             // SAFETY: `d < HOST_ERR_POOL_DEPTH` and `depth` was incremented so slot `d` is
-            // exclusively borrowed for the duration of this lease; re-entrant calls use `d + 1`.
-            let eb = unsafe { (*self.bufs.get()).as_mut_ptr().add(d) };
-            // SAFETY: `eb` points to an initialized `SiftErrBuf` slot in `self.bufs`.
-            unsafe { (*eb).clear_header() };
-            HostErrLease {
-                pool: self,
-                eb,
-                heap: false,
+            // exclusively borrowed for the duration of `f`; re-entrant calls use `d + 1`.
+            (unsafe { (*self.bufs.get()).as_mut_ptr().add(d) }, false)
+        } else {
+            (alloc_overflow_err_buf(), true)
+        };
+        // SAFETY: `eb` points to an exclusively owned `SiftErrBuf` slot.
+        let st = f(unsafe { &mut *eb });
+        if !overflow {
+            self.depth.set(d);
+            if st == SiftStatus::Ok {
+                Ok(())
+            } else {
+                // SAFETY: `eb` is still valid until the next call borrows slot `d`.
+                Err(host_try_err_and_clear(st, unsafe { &mut *eb }))
             }
         } else {
-            HostErrLease {
-                pool: self,
-                eb: alloc_overflow_err_buf(),
-                heap: true,
-            }
+            // SAFETY: `eb` was heap-allocated by `alloc_overflow_err_buf`.
+            unsafe { finish_overflow_err(st, eb) }
         }
-    }
-
-    #[inline]
-    fn run(&self, f: impl FnOnce(&mut SiftErrBuf) -> SiftStatus) -> Result<(), SiftError> {
-        let lease = self.lease();
-        // SAFETY: `lease.eb` is exclusively borrowed for the duration of `lease`.
-        let eb = unsafe { &mut *lease.eb };
-        invoke_host(eb, f)
     }
 }
 
