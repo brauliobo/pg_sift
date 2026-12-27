@@ -23,7 +23,7 @@ runs:
   using: composite
   steps:
     - shell: bash
-      run: printf '%s\n' CARGO_INCREMENTAL=0 SIFT_RUST_TOOLCHAIN=ci "SIFT_RUST_CACHE_DIR=$HOME/.cache/sift-rust" >>"$GITHUB_ENV"
+      run: printf '%s\n' SIFT_RUST_TOOLCHAIN=ci "SIFT_RUST_CACHE_DIR=$HOME/.cache/sift-rust" >>"$GITHUB_ENV"
 
     - if: ${{ inputs.artifacts != '' }}
       uses: actions/download-artifact@v7

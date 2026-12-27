@@ -24,9 +24,11 @@ ifeq ($(SIMD),none)
   SIFT_CARGO_FEATURES += simd-none
 endif
 
-# Keep CARGO_TARGET_DIR per SIFT_OUT so build flavors never clobber each other.
+# Share one persistent CARGO_TARGET_DIR (CARGO_TARGET_DIR if set, else rust/target)
+# across flavors, test/unit, test/fuzz, and tools so Cargo reuses compiled crates
+# and incremental state instead of recompiling all 58 crates per temp OUT dir.
 # SIFT_RS_PREBUILT: a libsift_rs.a of this flavor built elsewhere, linked as it is: cargo does not run.
-SIFT_CARGO_TARGET := $(if $(SIFT_OUT),$(SIFT_OUT)/cargo,$(SIFT_RUST_DIR)/target)
+SIFT_CARGO_TARGET := $(or $(CARGO_TARGET_DIR),$(SIFT_RUST_DIR)/target)
 SIFT_RS_LIB := $(or $(SIFT_RS_PREBUILT),$(SIFT_CARGO_TARGET)/$(SIFT_CARGO_PROFILE)/libsift_rs.a)
 SIFT_RS_FLAGS_STAMP := $(SIFT_CARGO_TARGET)/.rs-flags-$(SIFT_CARGO_PROFILE)
 

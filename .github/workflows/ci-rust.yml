@@ -50,12 +50,18 @@ jobs:
           restore-keys: |
             ${{ steps.cargo-key.outputs.prefix }}
 
+      - name: Restore unchanged source mtimes for Cargo incremental reuse
+        if: ${{ steps.rust.outputs.cache-hit != 'true' }}
+        run: python3 scripts/build/cargo-mtimes.py --restore rust/target
+
       - name: Build libsift_rs.a
         run: scripts/ci/build.sh --rust ${{ matrix.flavor }}
 
-      - name: Trim final archive from Cargo target cache
+      - name: Save source mtimes and trim final archive from Cargo target cache
         if: ${{ steps.rust.outputs.cache-hit != 'true' }}
-        run: rm -f rust/target/*/libsift_rs.a rust/target/*/deps/libsift_rs*.a
+        run: |
+          python3 scripts/build/cargo-mtimes.py --save rust/target
+          rm -f rust/target/*/libsift_rs.a rust/target/*/deps/libsift_rs*.a
 
       - uses: ./.github/actions/cache-save
         if: ${{ steps.rust.outputs.cache-hit != 'true' && steps.cargo-cache.outputs.cache-hit != 'true' }}
