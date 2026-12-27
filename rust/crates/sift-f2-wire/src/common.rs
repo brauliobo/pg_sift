@@ -102,6 +102,7 @@ impl FrontierBound {
 }
 
 /// One folded row from `SiftLineageFoldBuf`.
+#[repr(C)]
 #[derive(Copy, Clone, Debug, Default, Eq, PartialEq)]
 pub struct LineageFoldedRow {
     pub old_gen: u64,
@@ -139,6 +140,7 @@ impl LineageFoldedRow {
 }
 
 /// 24-byte Format 2.4 remote object v2 bounded root locator (`SiftTierRefV2`).
+#[repr(C)]
 #[derive(Copy, Clone, Debug, Default, Eq, PartialEq)]
 pub struct TierRefV2 {
     pub root_off: u64,

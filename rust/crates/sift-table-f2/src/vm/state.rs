@@ -1,6 +1,7 @@
 //! Visibility Map clear-batch tracker & metapage helpers (`src/table/f2/vm/{clear,meta}.c`).
 
 /// Inclusive virtual-block range (`SiftVmClearRange`).
+#[repr(C)]
 #[derive(Copy, Clone, Debug, Default, Eq, PartialEq, Ord, PartialOrd)]
 pub struct VmClearRange {
     pub lo: u32,

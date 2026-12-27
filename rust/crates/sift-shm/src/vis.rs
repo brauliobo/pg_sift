@@ -16,6 +16,7 @@ pub(crate) const VIS_PAGE_CACHE_MAX: usize = 4096;
 pub(crate) const VIS_MAX_OFFMASK_WORDS: usize = 8;
 
 /// Mirror of C `VmPass` in `src/core/visibility/run.h`.
+#[repr(C)]
 #[derive(Copy, Clone, Debug, Eq, PartialEq)]
 pub struct VmPass {
     pub acc: u64,

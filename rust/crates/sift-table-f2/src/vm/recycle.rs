@@ -6,12 +6,14 @@ pub const SIFT_VBLK_RUNS_PER_REL: usize = 128;
 pub const SIFT_VBLK_MAX_RESV: usize = 64;
 const INVALID_VBLK: u32 = u32::MAX;
 
+#[repr(C)]
 #[derive(Copy, Clone, Debug, Default, Eq, PartialEq)]
 pub struct ShmVblkRun {
     pub lo: u32,
     pub count: u32,
 }
 
+#[repr(C)]
 #[derive(Copy, Clone, Debug, Default, Eq, PartialEq)]
 pub struct ShmVblkResv {
     pub lo: u32,
@@ -20,6 +22,7 @@ pub struct ShmVblkResv {
 }
 
 /// Fixed-capacity SHM relation pool matching `SiftVblkRelPool` (`src/table/f2/vm/recycle.c`).
+#[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct ShmVblkRelPool {
     pub pop_gen: u64,

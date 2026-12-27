@@ -292,6 +292,7 @@ pub use derived_root::*;
 // ---------------------------------------------------------------------------
 
 /// 16-byte chained epoch page header (`EpochPage` prefix in `ledger_epochs.c`).
+#[repr(C)]
 #[derive(Copy, Clone, Debug, Default, Eq, PartialEq)]
 pub(crate) struct EpochPageHdr {
     pub magic: u32,
@@ -307,6 +308,7 @@ crate::impl_wire_codec!(
 );
 
 /// 16-byte Format 2.5 `EpochTree` page header (`EpochTreePage` prefix, `"PGE3"`).
+#[repr(C)]
 #[derive(Copy, Clone, Debug, Default, Eq, PartialEq)]
 pub(crate) struct EpochTreePageHdr {
     pub magic: u32,
@@ -342,6 +344,7 @@ crate::impl_wire_codec!(
 );
 
 /// 16-byte `EpochTree` interior branch entry (`EpochBranchEntry`).
+#[repr(C)]
 #[derive(Copy, Clone, Debug, Default, Eq, PartialEq)]
 pub struct EpochBranchEntry {
     pub max_src_gen: u64,

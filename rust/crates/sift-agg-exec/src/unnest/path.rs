@@ -29,6 +29,7 @@ pub struct PathExprNode {
 }
 
 /// Pre-resolved metadata for one comparison atom `@.key op literal`.
+#[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 pub struct PathAtomSpec {
     pub num_int_val: i64,
@@ -47,6 +48,7 @@ pub struct PathAtomSpec {
 }
 
 /// One atomic predicate inside a CNF OR-clause.
+#[repr(C)]
 #[derive(Copy, Clone, Debug, Default, Eq, PartialEq)]
 pub struct PathPredTerm {
     pub col: i32,

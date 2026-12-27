@@ -24,6 +24,7 @@ pub const CTRL_EMPTY: u8 = 0x00;
 pub(crate) const CTRL_DELETED: u8 = 0x7F;
 
 /// Fixed 16-byte inline group key (two `u64` words).
+#[repr(C)]
 #[derive(Copy, Clone, Debug, Default, Eq, PartialEq, Hash)]
 pub struct InlineKey16 {
     pub words: [u64; 2],

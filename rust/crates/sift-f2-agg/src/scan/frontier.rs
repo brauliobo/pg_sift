@@ -42,6 +42,7 @@ pub fn sort_frontier_grans(grans: &mut [FrontierGran]) {
 }
 
 /// One side of a key bound in `SiftRescanScan` (`rescan_cache.c:RcBound`).
+#[repr(C)]
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub struct RescanBound {
     pub set: bool,
@@ -168,6 +169,7 @@ impl<const N: usize> PrefetchSpans<N> {
 }
 
 /// Ordered-scan cursor row window (`OrdWin` in `col/f2/scan/ord_int.h`).
+#[repr(C)]
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub struct OrdWin {
     pub gi: u32,

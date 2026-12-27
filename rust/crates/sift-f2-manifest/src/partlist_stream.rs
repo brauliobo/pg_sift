@@ -355,6 +355,7 @@ pub fn read_partlist_with(
 }
 
 /// Delta summary entry mirroring `SiftSourceDelta` (`src/core/f2/ffi.h`).
+#[repr(C)]
 #[derive(Copy, Clone, Debug, Default, Eq, PartialEq)]
 pub struct SourceDeltaInfo {
     pub generation: u64,

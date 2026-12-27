@@ -151,6 +151,7 @@ pub fn collect_granule_prefetch_fks(
 }
 
 /// Prefix scan outcome for `eval_lookup_btree` (`src/col/f2/lookup/probe.c`).
+#[repr(C)]
 #[derive(Copy, Clone, Debug, Default, Eq, PartialEq)]
 pub struct BtreePrefixScore {
     pub mask: u32,

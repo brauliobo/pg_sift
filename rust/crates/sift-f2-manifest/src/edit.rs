@@ -171,6 +171,7 @@ pub fn apply_fast_add_fold(
 }
 
 /// C-ABI mirror of `SiftXlPartTailSet` (`src/core/f2/meta.h`, 208 bytes).
+#[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CXlPartTailSet {
     pub gen_val: u64,

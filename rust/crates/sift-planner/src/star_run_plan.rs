@@ -281,6 +281,7 @@ pub fn star_order_build_dims(
 }
 
 /// Per-dimension summary for `star_joins_none` and `star_filters_fact`.
+#[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 pub struct StarDimRunInfo {
     pub mode: u32,

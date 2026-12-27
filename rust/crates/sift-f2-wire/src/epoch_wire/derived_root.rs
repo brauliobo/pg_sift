@@ -14,6 +14,7 @@ use crate::epoch_wire::{
 // ---------------------------------------------------------------------------
 
 /// 64-byte derived granule directory page header (`GranuleDirPage` prefix before `entries[]`).
+#[repr(C)]
 #[derive(Copy, Clone, Debug, Default, Eq, PartialEq)]
 pub struct GranuleDirPageHdr {
     pub magic: u32,
