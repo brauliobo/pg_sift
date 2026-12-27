@@ -1,17 +1,14 @@
-//! Thin `F2rCall` opcode wrappers for `f2_root_rel_ffi` (`meta`, `rel_ops`, `rel`).
-
 use core::ffi::{c_char, c_int, c_void};
 
 use sift_abi::{SiftErrBuf, SiftStatus};
 
-use crate::f2::storage::root::host::F2rCall;
+use crate::f2::storage::root::leaf;
 use crate::f2::storage::root::rel::rel::{CColDefInfo, CRelBuildCtx, CSiftCell, CSiftF2Rel};
 
-// ---- meta ops (20..25) ----
-
 pub(super) unsafe fn sift_f2s3_meta_reg_seal_xact(unreg: bool) {
-    let mut c = F2rCall::new().with_b([unreg]);
-    unsafe { c.r_void(20) };
+    unsafe {
+        let _ = leaf::f2r_seal_callback(unreg, &mut SiftErrBuf::zeroed());
+    }
 }
 
 pub(super) unsafe fn sift_f2s3_meta_run_seal_one_try(
@@ -24,28 +21,24 @@ pub(super) unsafe fn sift_f2s3_meta_run_seal_one_try(
 ) -> SiftStatus {
     unsafe {
         crate::guard::run_ffi(err, || {
-            let mut c = F2rCall::new()
-                .with_i([0])
-                .with_u([u64::from(index_oid), u64::from(witness)]);
-            c.r_res(21)?;
-            *has_top_xid_out = c.b[0];
-            *keep_out = c.b[2];
-            if !c.b[0] || c.p[0].is_null() {
+            let mut c = leaf::RootSealOpen::default();
+            crate::guard::host_try(|eb| leaf::f2r_seal_open(index_oid, &mut c, eb))?;
+            *has_top_xid_out = c.has_top_xid;
+            *keep_out = c.keep;
+            if !c.has_top_xid || c.heap.is_null() {
                 return Ok(());
             }
-            let heap = c.p[0];
-            let idx = c.p[1];
-            let workers_off = c.b[1];
-            let top_xid = c.u[2] as u32;
+            let heap = c.heap;
+            let idx = c.idx;
+            let workers_off = c.workers_off;
+            let top_xid = c.top_xid;
             let res: Result<(), sift_host::SiftError> = (|| {
                 if witness == 0 {
-                    let mut sc = F2rCall::new().with_i([4]).with_ptrs([heap]);
-                    sc.r_res(21)?;
+                    crate::guard::host_try(|eb| leaf::f2r_seal_snapshot(heap, eb))?;
                     struct SnapPopGuard;
                     impl Drop for SnapPopGuard {
                         fn drop(&mut self) {
-                            let mut pc = F2rCall::new().with_i([5]);
-                            unsafe { pc.r_void(21) };
+                            unsafe { leaf::f2r_pop_snapshot() };
                         }
                     }
                     let _sg = SnapPopGuard;
@@ -65,12 +58,9 @@ pub(super) unsafe fn sift_f2s3_meta_run_seal_one_try(
                 })?;
                 let mut xmin_ok = !reindex || w.xmin == 2;
                 if whole && w.id == witness && !xmin_ok {
-                    let mut xc = F2rCall::new()
-                        .with_i([1])
-                        .with_ptrs([heap])
-                        .with_u([u64::from(w.xmin)]);
-                    xc.r_res(21)?;
-                    xmin_ok = xc.b[0];
+                    let mut xc = false;
+                    crate::guard::host_try(|eb| leaf::f2r_seal_visible(heap, w.xmin, &mut xc, eb))?;
+                    xmin_ok = xc;
                 }
                 if whole && w.id == witness && xmin_ok {
                     if !reindex && workers_off {
@@ -92,17 +82,15 @@ pub(super) unsafe fn sift_f2s3_meta_run_seal_one_try(
                 }
                 Ok(())
             })();
-            let mut cc = F2rCall::new().with_i([3]).with_ptrs([heap, idx]);
-            cc.r_void(21);
+
+            leaf::f2r_seal_close(heap, idx);
             res
         })
     }
 }
 
 pub(super) unsafe fn sift_f2s3_meta_rel_id(rel: *mut c_void) -> u32 {
-    let mut c = F2rCall::new().with_ptrs([rel]);
-    unsafe { c.r_void(22) };
-    c.u[0] as u32
+    unsafe { leaf::f2r_rel_id(rel) }
 }
 
 pub(crate) use crate::f2::storage::root::rel::meta_ops::meta_upgrade_apply_try as sift_f2s3_meta_upgrade_apply_try;
@@ -113,34 +101,28 @@ pub(super) unsafe fn sift_f2s3_meta_maybe_24_info_try(
     minor_out: *mut u16,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut c = F2rCall::new().with_ptrs([rel]);
-    let st = unsafe { c.r(24, err) };
+    let mut c = leaf::RootUpgradeInfo::default();
+    let st = unsafe { leaf::f2r_upgrade_info(rel, &mut c, err) };
     unsafe {
-        *eligible_out = c.b[0];
-        *minor_out = c.u[0] as u16;
+        *eligible_out = c.eligible;
+        *minor_out = c.minor;
     }
     st
 }
 
 pub(crate) use crate::f2::storage::root::rel::meta_ops::meta_read_direct_try as sift_f2s3_meta_read_direct_try;
 
-// ---- rel_ops ops (30..39) ----
-
 pub(super) unsafe fn sift_f2s3_relops_max_leaves() -> c_int {
-    let mut c = F2rCall::new();
-    unsafe { c.r_void(30) };
-    c.i[0] as c_int
+    unsafe { leaf::f2r_max_leaves() }
 }
 
 pub(super) unsafe fn sift_f2s3_relops_init_rel_try(
     index: *mut c_void,
     r: *mut c_void,
-    defs: *const c_void,
     names: *mut *mut c_char,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut c = F2rCall::new().with_ptrs([index, r, defs.cast_mut(), names.cast()]);
-    unsafe { c.r(31, err) }
+    unsafe { leaf::f2r_parse_options(index, r, names, err) }
 }
 
 pub(super) unsafe fn sift_f2s3_relops_hook_try(
@@ -149,11 +131,11 @@ pub(super) unsafe fn sift_f2s3_relops_hook_try(
     subid_out: *mut u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut c = F2rCall::new().with_ptrs([index]);
-    let st = unsafe { c.r(32, err) };
+    let mut c = leaf::RootHookRelops::default();
+    let st = unsafe { leaf::f2r_hook_relops(index, &mut c, err) };
     unsafe {
-        *relid_out = c.u[0] as u32;
-        *subid_out = c.u[1] as u32;
+        *relid_out = c.relid;
+        *subid_out = c.subid;
     }
     st
 }
@@ -165,14 +147,14 @@ pub(super) unsafe fn sift_f2s3_relops_write_hash_try(
 ) -> SiftStatus {
     unsafe {
         crate::guard::run_ffi(err, || {
-            let mut oc = F2rCall::new().with_i([0]).with_u([u64::from(index_oid)]);
-            oc.r_res(19)?;
-            let idx = oc.p[0];
+            let mut oc = core::ptr::null_mut();
+            crate::guard::host_try(|eb| leaf::f2r_try_index_open(index_oid, false, &mut oc, eb))?;
+            let idx = oc;
             if !idx.is_null() {
                 let res =
                     crate::f2::storage::root::rel::meta_ops::meta_set_schema_hash_inner(idx, hash);
-                let mut cc = F2rCall::new().with_i([1]).with_ptrs([idx]);
-                cc.r_void(19);
+
+                leaf::f2r_index_close(idx, false);
                 res?;
             }
             Ok(())
@@ -190,12 +172,12 @@ pub(super) unsafe fn sift_f2s3_relops_stored_meta_try(
 ) -> SiftStatus {
     unsafe {
         crate::guard::run_ffi(err, || {
-            let mut c = F2rCall::new().with_ptrs([index]);
-            c.r_res(34)?;
-            *has_out = c.b[0];
-            if c.b[0] {
+            let mut c = leaf::RootPhysicalIndex::default();
+            crate::guard::host_try(|eb| leaf::f2r_physical_index(index, &mut c, eb))?;
+            *has_out = c.physical;
+            if c.physical {
                 let m = crate::f2::storage::root::rel::meta_ops::read_meta_inner(index)?;
-                *relid_out = c.u[0] as u32;
+                *relid_out = c.oid;
                 *hash_out = m.schema_hash;
                 *state_flags_out = m.state_flags;
             }
@@ -213,15 +195,11 @@ pub(super) unsafe fn sift_f2s3_relops_rekey_hash_try(
     schema_hash_out: *mut u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut c = F2rCall::new();
-    c.p[0] = schema.cast_mut();
-    c.i[0] = i64::from(attno);
-    c.p[1] = from.cast_mut().cast();
-    c.p[2] = to.cast_mut().cast();
-    let st = unsafe { c.r(35, err) };
+    let mut c = leaf::RootRenameHash::default();
+    let st = unsafe { leaf::f2r_rename_hash(schema, attno as i16, from, to, &mut c, err) };
     unsafe {
-        *before_hash_out = c.u[0] as u32;
-        *schema_hash_out = c.u[1] as u32;
+        *before_hash_out = c.renamed;
+        *schema_hash_out = c.original;
     }
     st
 }
@@ -232,11 +210,11 @@ pub(super) unsafe fn sift_f2s3_relops_take_leaves_try(
     schema_hash_out: *mut u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut c = F2rCall::new().with_ptrs([index]);
-    let st = unsafe { c.r(36, err) };
+    let mut c = leaf::RootSchemaHash::default();
+    let st = unsafe { leaf::f2r_schema_hash(index, &mut c, err) };
     unsafe {
-        *holds_out = c.b[0];
-        *schema_hash_out = c.u[0] as u32;
+        *holds_out = c.holds_rows;
+        *schema_hash_out = c.hash;
     }
     st
 }
@@ -245,8 +223,7 @@ pub(super) unsafe fn sift_f2s3_relops_inval_try(
     index: *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut c = F2rCall::new().with_ptrs([index]);
-    unsafe { c.r(37, err) }
+    unsafe { leaf::f2r_invalidate(index, err) }
 }
 
 pub(super) unsafe fn sift_f2s3_relops_alter_check_try(
@@ -254,8 +231,7 @@ pub(super) unsafe fn sift_f2s3_relops_alter_check_try(
     before: usize,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut c = F2rCall::new().with_ptrs([index]).with_u([before as u64]);
-    unsafe { c.r(38, err) }
+    unsafe { leaf::f2r_reconcile(index, before, err) }
 }
 
 pub(super) unsafe fn sift_f2s3_relops_cur_ids(
@@ -263,21 +239,16 @@ pub(super) unsafe fn sift_f2s3_relops_cur_ids(
     relid_out: *mut u32,
     subid_out: *mut u32,
 ) {
-    let mut c = F2rCall::new().with_ptrs([index]);
+    let mut c = leaf::RootRelIds::default();
     unsafe {
-        c.r_void(39);
-        *relid_out = c.u[0] as u32;
-        *subid_out = c.u[1] as u32;
+        leaf::f2r_rel_ids(index, &mut c);
+        *relid_out = c.relid;
+        *subid_out = c.subid;
     }
 }
 
-// ---- rel ops (40..52) ----
-
 pub(super) unsafe fn sift_f2s3_rel_def_info(d: *const c_void, out: *mut CColDefInfo) {
-    let mut c = F2rCall::new()
-        .with_ptrs([d.cast_mut(), out.cast()])
-        .with_b([false]);
-    unsafe { c.r_void(40) };
+    unsafe { leaf::f2r_def_info(d, out.cast()) };
 }
 
 pub(super) unsafe fn sift_f2s3_rel_schema_col_info(
@@ -285,12 +256,7 @@ pub(super) unsafe fn sift_f2s3_rel_schema_col_info(
     col: c_int,
     out: *mut CColDefInfo,
 ) {
-    let mut c = F2rCall::new();
-    c.p[0] = schema.cast_mut();
-    c.i[0] = i64::from(col);
-    c.p[1] = out.cast();
-    c.b[0] = true;
-    unsafe { c.r_void(40) };
+    unsafe { leaf::f2r_schema_def_info(schema, col, out.cast()) };
 }
 
 #[repr(C)]
@@ -347,10 +313,7 @@ pub(super) unsafe fn sift_f2s3_rel_scope_key_order_try(
     out: *mut *const c_char,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut c = F2rCall::new().with_ptrs([index, r.cast_mut()]);
-    let st = unsafe { c.r(42, err) };
-    unsafe { *out = c.p[2].cast() };
-    st
+    unsafe { leaf::f2r_scope_order(index, r, out, err) }
 }
 
 pub(super) unsafe fn sift_f2s3_rel_build_prep_try(
@@ -360,11 +323,11 @@ pub(super) unsafe fn sift_f2s3_rel_build_prep_try(
     is_json_out: *mut *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut c = F2rCall::new().with_ptrs([index, ctx_out.cast()]);
-    let st = unsafe { c.r(43, err) };
+    let mut c = leaf::RootBuildRel::default();
+    let st = unsafe { leaf::f2r_build_rel(index, ctx_out.cast(), &mut c, err) };
     unsafe {
-        *defs_out = c.p[2].cast();
-        *is_json_out = c.p[3].cast();
+        *defs_out = c.defs.cast();
+        *is_json_out = c.is_json.cast();
     }
     st
 }
@@ -374,8 +337,7 @@ pub(super) unsafe fn sift_f2s3_rel_build_finish_try(
     f: *mut CSiftF2Rel,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut c = F2rCall::new().with_ptrs([index, f.cast()]);
-    unsafe { c.r(44, err) }
+    unsafe { leaf::f2r_publish_rel(index, f.cast(), err) }
 }
 
 pub(super) unsafe fn sift_f2s3_rel_spec_sizes(
@@ -383,12 +345,12 @@ pub(super) unsafe fn sift_f2s3_rel_spec_sizes(
     kll_sz: *mut usize,
     colid_sz: *mut usize,
 ) {
-    let mut c = F2rCall::new();
+    let mut c = leaf::RootRelSizes::default();
     unsafe {
-        c.r_void(45);
-        *preagg_sz = c.u[0] as usize;
-        *kll_sz = c.u[1] as usize;
-        *colid_sz = c.u[2] as usize;
+        leaf::f2r_rel_sizes(&mut c);
+        *preagg_sz = c.preagg;
+        *kll_sz = c.kll;
+        *colid_sz = c.identity;
     }
 }
 
@@ -404,16 +366,17 @@ pub(super) unsafe fn sift_f2s3_rel_key_of_try(
 ) -> SiftStatus {
     unsafe {
         let mut vals = [core::mem::zeroed::<CColValueWire>(); 4];
-        let mut c = F2rCall::new();
-        c.set_ptrs(&[
-            r.cast_mut(),
+        let mut c = 0;
+        let st = leaf::f2r_key_values(
+            r,
             f.cast_mut().cast(),
             vals.as_mut_ptr().cast(),
-            tid.cast_mut(),
-            values.cast_mut(),
-            isnull.cast_mut().cast(),
-        ]);
-        let st = c.r(46, err);
+            tid,
+            values.cast(),
+            isnull,
+            &mut c,
+            err,
+        );
         if st != SiftStatus::Ok {
             return st;
         }
@@ -429,7 +392,7 @@ pub(super) unsafe fn sift_f2s3_rel_key_of_try(
         crate::f2::storage::l0::rowbuf::sift_r3_row_key(
             (&raw const (*f).spec).cast(),
             cells.cast(),
-            c.u[0],
+            c,
             true,
             key,
             err,
@@ -451,25 +414,25 @@ pub(super) unsafe fn sift_f2s3_rel_make_row_try(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        let mut c = F2rCall::new()
-            .with_ptrs([
-                index,
-                f.cast(),
-                rowcxt,
-                tid.cast_mut(),
-                values.cast_mut(),
-                isnull.cast_mut().cast(),
-                cells.cast(),
-            ])
-            .with_b([writing]);
-        let st = c.r(47, err);
+        let mut c = leaf::RootMakeRow::default();
+        let st = leaf::f2r_make_row(
+            index,
+            f.cast(),
+            rowcxt,
+            tid,
+            values.cast(),
+            isnull,
+            writing,
+            &mut c,
+            err,
+        );
         if st != SiftStatus::Ok {
             return st;
         }
-        let row_vals: *const CColValueWire = c.p[6].cast();
-        let row_elems: *const *const CColValueWire = c.p[7].cast();
-        let schema = c.p[4];
-        let tid_u64 = c.u[0];
+        let row_vals: *const CColValueWire = c.vals.cast();
+        let row_elems: *const *const CColValueWire = c.elems.cast();
+        let schema = c.schema;
+        let tid_u64 = c.tid;
         let ncols = (*f).ncols as usize;
         for k in 0..ncols {
             if *(*f).parent.add(k) < 0 {
@@ -477,11 +440,9 @@ pub(super) unsafe fn sift_f2s3_rel_make_row_try(
             }
         }
         if (*f).has_keys {
-            let no_roots = c.b[1];
+            let no_roots = c.no_roots;
             let mut docs: Vec<*mut c_void> = Vec::new();
-            let mut kc = F2rCall::new().with_i([1]).with_ptrs([index]);
-            kc.p[2] = rowcxt;
-            kc.p[3] = c.p[3];
+
             for k in 0..ncols {
                 if !*(*f).key_leaf.add(k) {
                     continue;
@@ -497,16 +458,22 @@ pub(super) unsafe fn sift_f2s3_rel_make_row_try(
                 if docs.len() <= a {
                     docs.resize(a + 1, core::ptr::null_mut());
                 }
-                kc.p[4] = docs[a];
-                kc.p[5] = (*(*f).key.add(k)).cast_mut().cast();
-                kc.i[1] = a as i64;
-                kc.u[0] = u64::from(*(*f).key_len.add(k));
-                let st2 = kc.r(47, err);
+                let mut kc = leaf::RootJsonKey::default();
+                let st2 = leaf::f2r_root_key(
+                    rowcxt,
+                    c.detoasted.cast(),
+                    a as i32,
+                    docs[a],
+                    (*(*f).key.add(k)).cast(),
+                    (*(*f).key_len.add(k)) as u32,
+                    &mut kc,
+                    err,
+                );
                 if st2 != SiftStatus::Ok {
                     return st2;
                 }
-                docs[a] = kc.p[4];
-                if kc.b[0] {
+                docs[a] = kc.doc;
+                if kc.found {
                     cell.tag = sift_abi::col::SIFT_COLTAG_ROOTKEY;
                 }
             }
@@ -546,7 +513,7 @@ pub(super) unsafe fn sift_f2s3_rel_make_row_try(
         }
         #[cfg(feature = "testing")]
         if writing {
-            let det = c.u[1];
+            let det = c.det;
             let mut leaves = 0u64;
             let nkey = (*f).nkey as usize;
             for k in 0..ncols {
@@ -591,15 +558,15 @@ pub(super) unsafe fn sift_f2s3_rel_href_bounds_try(
     unsafe {
         let rb = &mut *row_b.cast::<crate::f2::storage::l0::ops::CL0Bounds>();
         *rb = core::mem::zeroed();
-        let mut c0 = F2rCall::new().with_i([0]).with_ptrs([index]);
-        let st = c0.r(48, err);
+        let mut c0 = leaf::RootBoundsSpec::default();
+        let st = leaf::f2r_bounds_spec(index, &mut c0, err);
         if st != SiftStatus::Ok {
             return st;
         }
-        let f: *const CSiftF2Rel = c0.p[1].cast();
-        let nsort = c0.i[1];
-        let key_sig = c0.u[0] as u32;
-        let tcols = [c0.i[2], c0.i[3]];
+        let f: *const CSiftF2Rel = c0.f.cast();
+        let nsort = c0.nsort;
+        let key_sig = c0.key_sig;
+        let tcols = [c0.first_time, c0.second_time];
         let mut tvals = [core::mem::zeroed::<CColValueWire>(); 2];
         let mut tmask = 0u64;
         for s in 0..2usize {
@@ -607,24 +574,26 @@ pub(super) unsafe fn sift_f2s3_rel_href_bounds_try(
             if k < 0 {
                 continue;
             }
-            let mut c1 = F2rCall::new().with_i([1, k]);
-            c1.set_ptrs(&[
+            let mut c1 = leaf::RootTimeValue::default();
+            let st1 = leaf::f2r_time_value(
                 index,
                 heap,
                 tup,
-                values.cast_mut(),
-                isnull.cast_mut().cast(),
+                values.cast(),
+                isnull,
                 (&raw mut tvals[s]).cast(),
-            ]);
-            c1.b[0] = from_tuple;
-            let st1 = c1.r(48, err);
+                k,
+                from_tuple,
+                &mut c1,
+                err,
+            );
             if st1 != SiftStatus::Ok {
                 return st1;
             }
-            if c1.b[2] {
+            if c1.expression {
                 return SiftStatus::Ok;
             }
-            if c1.b[1] {
+            if c1.found {
                 tmask |= 1u64 << s;
             }
         }
@@ -657,13 +626,12 @@ pub(super) unsafe fn sift_f2s3_rel_stage_prep_try(
     tid_out: *mut u64,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut c = F2rCall::new();
-    c.set_ptrs(&[index, f.cast_mut().cast(), tid_in.cast_mut()]);
-    let st = unsafe { c.r(49, err) };
+    let mut c = leaf::RootStageRow::default();
+    let st = unsafe { leaf::f2r_stage_row(index, f.cast_mut().cast(), tid_in, &mut c, err) };
     unsafe {
-        (*col_rel_out, *rowcxt_out, *stage_out) = (c.p[3], c.p[4], c.p[5]);
-        *row_source_out = c.i[0] as c_int;
-        *tid_out = c.u[0];
+        (*col_rel_out, *rowcxt_out, *stage_out) = (c.r, c.rowcxt, c.stage);
+        *row_source_out = c.source;
+        *tid_out = c.tid;
     }
     st
 }

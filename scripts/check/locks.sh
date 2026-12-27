@@ -56,7 +56,7 @@ scan() {
 	function flush(   i, k, line, text, call, m, mode, key, mi, name) {
 		for (i = 1; i <= nl; i++) {
 			line = L[i]
-			if (line ~ /^[ \t]*(\/\*|\*|\/\/)/) continue
+			if (line ~ /^[ \t]*(\/\*|\*([ \t]|\/|$)|\/\/)/) continue
 			sub(/\/\*.*\*\//, "", line)
 			if (line ~ /^#define[ \t]+[A-Za-z_]/) { name = line; sub(/^#define[ \t]+/, "", name); sub(/[^A-Za-z0-9_].*$/, "", name); FN[i] = "#" name }
 			else if (line ~ /^[A-Za-z_][^;]*\(/ && line !~ /;[ \t]*$/ && line !~ /^(typedef|extern|return|else|if|for|while|switch|goto|case)[ \t(]/) { name = line; sub(/\(.*$/, "", name); sub(/^.*[^A-Za-z0-9_]/, "", name); cur = name; FN[i] = cur }
@@ -142,7 +142,7 @@ cut(Relation rel)
 					ShareUpdateExclusiveLock);
 	UnlockRelation(rel, cut_lock(rel));
 	index = index_open(oid, RowExclusiveLock);
-	heap = table_open(oid, AccessExclusiveLock);
+	*heap = table_open(oid, AccessExclusiveLock);
 }
 EOF
 	cat >"$d/c.c" <<'EOF'

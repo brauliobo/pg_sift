@@ -1,6 +1,7 @@
 //! Plan-snapshot card, scope-map, and preagg view accessors
 //! (replaces `src/host_pg/f2_cache_pg_views.c`).
 
+use crate::f2::storage::root::leaf;
 use core::ffi::{c_int, c_void};
 use core::ptr;
 
@@ -14,8 +15,8 @@ use crate::guard::run_ffi;
 use super::{
     CPlanCardPart, CSiftPlanSnapshot, sift_f2s3_cache_preagg_get, sift_f2s3_cache_preagg_put_try,
     sift_f2s3_cache_preagg_set_cov, sift_f2s3_cache_scope_map_read,
-    sift_f2s3_cache_scope_map_sizeof, sift_f2s3_cache_scope_map_write, sift_f2s3_cache_step_visit,
-    sift_plan_card_replace, sift_plan_snapshot_account,
+    sift_f2s3_cache_scope_map_sizeof, sift_f2s3_cache_scope_map_write, sift_plan_card_replace,
+    sift_plan_snapshot_account,
 };
 
 unsafe fn scope_position(s: &CSiftPlanSnapshot, ord: c_int) -> c_int {
@@ -23,7 +24,7 @@ unsafe fn scope_position(s: &CSiftPlanSnapshot, ord: c_int) -> c_int {
     // SAFETY: `s.scopes` holds `s.nscopes` sorted scope refs.
     let pos = unsafe { sift_f2rs_scope_ord_position(s.scopes.cast(), s.nscopes, ord, &mut steps) };
     // SAFETY: records testing step counter.
-    unsafe { sift_f2s3_cache_step_visit(7, steps) };
+    unsafe { leaf::f2r_count_scope_map_compare(steps) };
     pos
 }
 
@@ -97,7 +98,7 @@ pub unsafe extern "C" fn sift_plan_scope_map_get(
     base_bins_out: *mut c_void,
 ) -> bool {
     // SAFETY: testing phase counter (`plan_scope_map_get_visits`).
-    unsafe { sift_f2s3_cache_step_visit(4, 1) };
+    unsafe { leaf::f2r_visit_plan_scope_map_get() };
     // SAFETY: `snap` is valid.
     let s = unsafe { &*snap };
     if s.scope_maps.is_null() {
@@ -140,7 +141,7 @@ pub unsafe extern "C" fn sift_plan_scope_map_put(
     base_bins: *const c_void,
 ) {
     // SAFETY: testing phase counter (`plan_scope_map_put_visits`).
-    unsafe { sift_f2s3_cache_step_visit(5, 1) };
+    unsafe { leaf::f2r_visit_plan_scope_map_put() };
     let s = snap.cast_mut();
     // SAFETY: `s` is valid.
     let sr = unsafe { &mut *s };

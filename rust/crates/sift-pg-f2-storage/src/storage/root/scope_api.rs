@@ -30,11 +30,10 @@ use crate::f2::storage::cube::meas::{
 use crate::f2::storage::cube::opt_v2::{
     COptDirHdr, COptStreamFooter, sift_rs_opt_dir_read_footer, sift_rs_opt_verify_block,
 };
-use crate::f2::storage::root::host::F2rCall;
 
 use crate::f2::storage::root::api::{
-    CSiftChunkOpts, append_and_free, append_bytes, check_granule_st, check_pg_st,
-    read_scope_sec_bytes,
+    AppendFn, CSiftChunkOpts, append_and_free, append_bytes, append_chunk, check_granule_st,
+    check_pg_st, read_scope_sec_bytes,
 };
 
 use sift_abi::agg::SIFT_CELL_STR;
@@ -45,7 +44,7 @@ use crate::f2::storage::abi::consts::{
 };
 
 unsafe fn finish_cc_buf(
-    kind: i64,
+    append: AppendFn,
     out: *mut c_void,
     st: SiftStatus,
     ptr: *mut u8,
@@ -63,7 +62,7 @@ unsafe fn finish_cc_buf(
             unsafe { check_pg_st(st, eb) };
         }
     }
-    unsafe { append_and_free(kind, out, ptr, len, cap, wrote) };
+    unsafe { append_and_free(append, out, ptr, len, cap, wrote) };
     wrote
 }
 
@@ -96,7 +95,7 @@ pub unsafe extern "C" fn sift_chunk_put_tids(
             &mut eb,
         )
     };
-    unsafe { finish_cc_buf(0, s, st, ptr, len, cap, true, &eb, true) };
+    unsafe { finish_cc_buf(append_chunk, s, st, ptr, len, cap, true, &eb, true) };
 }
 
 #[unsafe(no_mangle)]
@@ -161,8 +160,17 @@ pub unsafe extern "C" fn sift_skip_join(
             ngs[i] = unsafe { (*p).hdr.ngranules };
             ncols = ncols.max(unsafe { u32::from((*p).hdr.ncols) });
         }
-        let mut cc = F2rCall::new().with_i([1]).with_ptrs([aux.cast_mut()]);
-        unsafe { cc.e_void(205) };
+        let mut auto_cap = 0;
+        let mut explicit_cap = 0;
+        let mut off_max = 0;
+        unsafe {
+            f2e_skip_caps(
+                aux.cast_mut(),
+                &mut auto_cap,
+                &mut explicit_cap,
+                &mut off_max,
+            )
+        };
         unsafe {
             sift_rs_skip_join(
                 secs.as_ptr(),
@@ -170,9 +178,9 @@ pub unsafe extern "C" fn sift_skip_join(
                 ngs.as_ptr(),
                 n,
                 ncols,
-                cc.u[0],
-                cc.u[1],
-                cc.u[2],
+                auto_cap,
+                explicit_cap,
+                off_max,
                 &mut wrote,
                 &mut ptr,
                 &mut len,
@@ -181,7 +189,7 @@ pub unsafe extern "C" fn sift_skip_join(
             )
         }
     })();
-    unsafe { finish_cc_buf(2, out, st, ptr, len, cap, wrote, &eb, false) }
+    unsafe { finish_cc_buf(f2e_append_part, out, st, ptr, len, cap, wrote, &eb, false) }
 }
 
 // ---- 6. Scope List-Cube Bridge ----
@@ -201,10 +209,16 @@ pub unsafe extern "C" fn sift_slc_merge(
     let st = (|| -> SiftStatus {
         let (mut secs, mut lens) = (vec![ptr::null::<u8>(); count], vec![0u64; count]);
         for i in 0..count {
-            let mut c = F2rCall::new()
-                .with_i([1])
-                .with_ptrs([unsafe { (*src.add(i)).cast_mut() }]);
-            let s = unsafe { c.e(206, &mut eb) };
+            let mut data_out = ptr::null_mut();
+            let mut length_out = 0;
+            let s = unsafe {
+                f2e_scope_list(
+                    (*src.add(i)).cast_mut(),
+                    &mut data_out,
+                    &mut length_out,
+                    &mut eb,
+                )
+            };
             if s != SiftStatus::Ok {
                 for p in &secs {
                     if !p.is_null() {
@@ -213,8 +227,8 @@ pub unsafe extern "C" fn sift_slc_merge(
                 }
                 return s;
             }
-            secs[i] = c.p[1].cast();
-            lens[i] = c.u[0];
+            secs[i] = data_out.cast();
+            lens[i] = length_out;
         }
         let s = unsafe {
             sift_rs_slc_merge(
@@ -235,7 +249,7 @@ pub unsafe extern "C" fn sift_slc_merge(
         }
         s
     })();
-    unsafe { finish_cc_buf(1, out, st, ptr, len, cap, wrote, &eb, false) }
+    unsafe { finish_cc_buf(f2e_append_string, out, st, ptr, len, cap, wrote, &eb, false) }
 }
 
 #[unsafe(no_mangle)]
@@ -293,7 +307,7 @@ pub unsafe extern "C" fn sift_scope_map_meas_write(out: *mut c_void, maps: *cons
     let mut cap = 0usize;
     unsafe {
         sift_rs_scope_map_meas_write(maps, &mut ptr, &mut len, &mut cap);
-        append_and_free(1, out, ptr, len, cap, true);
+        append_and_free(f2e_append_string, out, ptr, len, cap, true);
     }
 }
 
@@ -317,7 +331,7 @@ pub unsafe extern "C" fn sift_scope_base_bins_write(out: *mut c_void, bins: *con
     let mut cap = 0usize;
     unsafe {
         sift_rs_scope_base_bins_write(bins, &mut ptr, &mut len, &mut cap);
-        append_and_free(1, out, ptr, len, cap, true);
+        append_and_free(f2e_append_string, out, ptr, len, cap, true);
     }
 }
 
@@ -342,18 +356,20 @@ pub unsafe extern "C" fn sift_scope_list_meas_write(out: *mut c_void, lists: *co
     let mut cap = 0usize;
     unsafe {
         sift_rs_scope_list_meas_write(lists, &mut ptr, &mut len, &mut cap);
-        append_and_free(1, out, ptr, len, cap, true);
+        append_and_free(f2e_append_string, out, ptr, len, cap, true);
     }
 }
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_scope_list_meas_read(meta: *mut c_void, sec: *const c_void) -> bool {
-    let mut c = F2rCall::new().with_i([2]).with_ptrs([meta]);
-    unsafe { c.e_void(206) };
+    let mut lists = ptr::null_mut();
+    let mut maps = ptr::null_mut();
+    let mut bins = ptr::null_mut();
+    unsafe { f2e_scope_measures(meta, &mut lists, &mut maps, &mut bins) };
     let (buf, len) = unsafe { read_scope_sec_bytes(sec) };
     let ok = !buf.is_null()
         && unsafe {
-            sift_rs_scope_list_meas_read(c.p[1].cast(), c.p[2].cast(), c.p[3].cast(), buf, len)
+            sift_rs_scope_list_meas_read(lists.cast(), maps.cast(), bins.cast(), buf, len)
         };
     if !buf.is_null() {
         unsafe { pg_free(buf.cast()) };
@@ -420,9 +436,8 @@ pub unsafe extern "C" fn sift_promo_prefix_infer(
 pub unsafe extern "C" fn sift_prefix_put_head(s: *mut c_void, cx: *const CSiftPromoPrefix) {
     let h: [u8; 8] = unsafe { [(*cx).plen, (*cx).min_digits, 0, 0, 0, 0, 0, 0] };
     unsafe {
-        append_bytes(0, s, h.as_ptr(), 8, false);
+        append_bytes(s, h.as_ptr(), 8, false);
         append_bytes(
-            0,
             s,
             (*cx).prefix.as_ptr().cast(),
             usize::from((*cx).plen),
@@ -458,17 +473,25 @@ pub unsafe extern "C" fn sift_opt_dir_read_footer(
     ft: *mut COptStreamFooter,
 ) -> bool {
     let mut hdr = [0u8; size_of::<COptDirHdr>()];
-    let mut c = F2rCall::new()
-        .with_i([3])
-        .with_ptrs([opt_dir.cast_mut(), hdr.as_mut_ptr().cast()])
-        .with_u([0, hdr.len() as u64]);
+    let mut size_out = 0;
+    let mut valid_out = false;
     let mut eb = SiftErrBuf::zeroed();
-    let st = unsafe { c.e(206, &mut eb) };
+    let st = unsafe {
+        f2e_scope_read(
+            opt_dir.cast_mut(),
+            hdr.as_mut_ptr().cast(),
+            0,
+            hdr.len() as u64,
+            &mut size_out,
+            &mut valid_out,
+            &mut eb,
+        )
+    };
     unsafe { check_pg_st(st, &eb) };
-    if !c.b[0] {
+    if !valid_out {
         return false;
     }
-    unsafe { sift_rs_opt_dir_read_footer(hdr.as_ptr(), hdr.len(), c.u[2], expect_magic, ft) }
+    unsafe { sift_rs_opt_dir_read_footer(hdr.as_ptr(), hdr.len(), size_out, expect_magic, ft) }
 }
 
 #[unsafe(no_mangle)]
@@ -485,22 +508,34 @@ pub unsafe extern "C" fn sift_opt_stream_verify_ranges(
         let mut lens = [0u32; SIFT_OPT_STREAM_RESTART as usize];
         let cnt = SIFT_OPT_STREAM_RESTART.min(ft_ref.nframes - b * SIFT_OPT_STREAM_RESTART);
         let mut eb = SiftErrBuf::zeroed();
-        let mut c1 = F2rCall::new()
-            .with_i([3])
-            .with_ptrs([dir_sec.cast_mut(), (&raw mut roff).cast()])
-            .with_u([
+        let mut restart_size = 0;
+        let mut restart_valid = false;
+        let st1 = unsafe {
+            f2e_scope_read(
+                dir_sec.cast_mut(),
+                (&raw mut roff).cast(),
                 ft_ref.restarts_off + u64::from(b) * size_of::<u64>() as u64,
                 size_of::<u64>() as u64,
-            ]);
-        let st1 = unsafe { c1.e(206, &mut eb) };
+                &mut restart_size,
+                &mut restart_valid,
+                &mut eb,
+            )
+        };
         unsafe { check_pg_st(st1, &eb) };
-        let mut c2 = F2rCall::new()
-            .with_i([3])
-            .with_ptrs([dir_sec.cast_mut(), lens.as_mut_ptr().cast()]);
-        c2.u[0] = ft_ref.lengths_off
-            + u64::from(b) * (SIFT_OPT_STREAM_RESTART as u64) * size_of::<u32>() as u64;
-        c2.u[1] = u64::from(cnt) * size_of::<u32>() as u64;
-        let st2 = unsafe { c2.e(206, &mut eb) };
+        let mut lengths_size = 0;
+        let mut lengths_valid = false;
+        let st2 = unsafe {
+            f2e_scope_read(
+                dir_sec.cast_mut(),
+                lens.as_mut_ptr().cast(),
+                ft_ref.lengths_off
+                    + u64::from(b) * (SIFT_OPT_STREAM_RESTART as u64) * size_of::<u32>() as u64,
+                u64::from(cnt) * size_of::<u32>() as u64,
+                &mut lengths_size,
+                &mut lengths_valid,
+                &mut eb,
+            )
+        };
         unsafe { check_pg_st(st2, &eb) };
         if !unsafe { sift_rs_opt_verify_block(roff, lens.as_ptr(), cnt, pay_end, &mut off) } {
             return false;
@@ -516,9 +551,9 @@ pub unsafe extern "C" fn sift_opt_stream_verify_v2(
     opt_dir: *const c_void,
     expect_magic: u32,
 ) -> bool {
-    let mut c = F2rCall::new().with_i([4]).with_ptrs([pay_sec.cast_mut()]);
-    unsafe { c.e_void(206) };
-    let pay_len = c.u[0];
+    let mut length_out = 0;
+    unsafe { f2e_scope_length(pay_sec.cast_mut(), &mut length_out) };
+    let pay_len = length_out;
     if pay_len == 0 {
         return true;
     }
@@ -529,4 +564,47 @@ pub unsafe extern "C" fn sift_opt_stream_verify_v2(
             && sift_opt_stream_verify_ranges(opt_dir, &ft, pay_len, &mut off)
             && off == pay_len
     }
+}
+
+unsafe extern "C" {
+    fn f2e_scope_length(section: *mut c_void, length: *mut u64);
+    fn f2e_scope_read(
+        section: *mut c_void,
+        data: *mut c_void,
+        offset: u64,
+        length: u64,
+        size: *mut u64,
+        valid: *mut bool,
+        err: *mut SiftErrBuf,
+    ) -> SiftStatus;
+    fn f2e_scope_measures(
+        meta: *mut c_void,
+        lists: *mut *mut c_void,
+        maps: *mut *mut c_void,
+        bins: *mut *mut c_void,
+    );
+    fn f2e_scope_list(
+        meta: *mut c_void,
+        data: *mut *mut c_void,
+        length: *mut u64,
+        err: *mut SiftErrBuf,
+    ) -> SiftStatus;
+    fn f2e_skip_caps(
+        aux: *mut c_void,
+        auto_cap: *mut u64,
+        explicit_cap: *mut u64,
+        off_max: *mut u64,
+    );
+    fn f2e_append_string(
+        dst: *mut c_void,
+        data: *const u8,
+        len: usize,
+        err: *mut SiftErrBuf,
+    ) -> SiftStatus;
+    fn f2e_append_part(
+        dst: *mut c_void,
+        data: *const u8,
+        len: usize,
+        err: *mut SiftErrBuf,
+    ) -> SiftStatus;
 }

@@ -38,10 +38,9 @@ use self::move_ops::{tail_move_below, tail_move_pieces};
 use self::prims::{
     CTail, CTailPart, CTailRelSnap, CTailResume, PIECES_MOVED, PIECES_NO_ROOM,
     SIFT_TAIL_MAX_PIECES, sift_f2s3_chk_mcxt_create_try, sift_f2s3_chk_mcxt_switch,
-    sift_f2s3_tail_cursor_get_try, sift_f2s3_tail_cursor_set_try,
     sift_f2s3_tail_fsm_alloc_below_try, sift_f2s3_tail_mcxt_bytes, sift_f2s3_tail_meta_hw,
-    sift_f2s3_tail_misc_try, sift_f2s3_tail_rel_snap_try, sift_f2s3_tail_stats_ptr,
-    sift_f2s3_tail_write_pref_cb_try,
+    sift_f2s3_tail_rel_snap_try, sift_f2s3_tail_stats_ptr, sift_f2s3_tail_write_pref_cb_try,
+    sift_tail_cursor_get, sift_tail_cursor_set, sift_tail_refresh,
 };
 use self::rehome::run_rehome_impl;
 use crate::f2::storage::root::pg_prims::sift_f2_pg_horizon_vac_begin_try;
@@ -335,8 +334,7 @@ impl<'t> Host<'t> for RelocateHost {
         let s = self.snap()?;
         if s.scoped && !s.standby_blocks_tail {
             let mut eb = SiftErrBuf::zeroed();
-            // op 7 = `sift_f2_scope_request_refresh(rel)`.
-            let st = unsafe { sift_f2s3_tail_misc_try(self.rel, 7, 0, 0, ptr::null(), &mut eb) };
+            let st = unsafe { sift_tail_refresh(self.rel, &mut eb) };
             if st != SiftStatus::Ok {
                 return Err(err_from_buf(st, &eb));
             }
@@ -375,11 +373,7 @@ pub unsafe extern "C" fn sift_f2_tail_relocate_ex(
                 let step = host.step_active()?;
                 let mut cursor = Cursor::default();
                 if step {
-                    let mut ceb = SiftErrBuf::zeroed();
-                    let st = sift_f2s3_tail_cursor_get_try(rel, &mut cursor, &mut ceb);
-                    if st != SiftStatus::Ok {
-                        return Err(err_from_buf(st, &ceb));
-                    }
+                    sift_tail_cursor_get(rel, &mut cursor);
                 }
                 let policy = Policy {
                     skip_scope,
@@ -389,11 +383,7 @@ pub unsafe extern "C" fn sift_f2_tail_relocate_ex(
                 let mut skipped = false;
                 let more = relocate::relocate(&mut host, policy, &mut cursor, &mut skipped)?;
                 if step {
-                    let mut ceb = SiftErrBuf::zeroed();
-                    let st = sift_f2s3_tail_cursor_set_try(rel, &cursor, &mut ceb);
-                    if st != SiftStatus::Ok {
-                        return Err(err_from_buf(st, &ceb));
-                    }
+                    sift_tail_cursor_set(rel, &cursor);
                 }
                 if skipped && !lock_skipped.is_null() {
                     *lock_skipped = true;

@@ -1,3 +1,4 @@
+use super::ffi;
 use crate::leaves::access;
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
@@ -18,16 +19,16 @@ use crate::am::tramps::{sift_col_is_index, sift_col_options_row_key};
 use crate::host::f1::{sift_conn_keys_free, sift_conn_tags_add};
 use crate::host::table::{sift_rs_col_build_rel, sift_rs_col_drain_writers};
 use crate::host::types::SiftConnTagsC;
-use crate::ks_host::{ks_cat_act, sift_cm_ks_q_pub};
-use crate::pg_prim::{CpgCall, sift_cpg_dir_free, sift_cpg_dir_read, sift_cpg_ereport_msg};
+
+use crate::pg_prim::{sift_cpg_dir_free, sift_cpg_dir_read, sift_cpg_ereport_msg};
 use crate::scope::decl::sift_rs_scope_path_index;
-use crate::scope::declaration::{read_spec, sc_op};
+use crate::scope::declaration::read_spec;
 use crate::scope::make::sift_rs_scope_hop_journal;
 use crate::scope::tramps::sift_scope_fact_oid;
 
 use crate::scope::journal_helpers::{
     ACCESS_EXCLUSIVE_LOCK, NOTICE_ELEVEL, SHARE_ROW_EXCLUSIVE_LOCK, SIFT_SEG_SCOPE, cstr_lossy,
-    jstmt_str, resolve_tagatt_rs, sc_attnames2, sc_fwd_8, sc_memo_op,
+    jstmt_str, resolve_tagatt_rs, sc_attnames2,
 };
 use sift_abi::format::SIFT_SEG_IMMUTABLE;
 
@@ -39,660 +40,644 @@ fn on_ok(st: SiftStatus, then: impl FnOnce()) -> SiftStatus {
     st
 }
 
-pub unsafe extern "C" fn sift_cpg_sj_op(
-    op: i32,
-    c: *mut CpgCall,
+pub(super) unsafe fn specs_info(
+    arg_index: *mut c_void,
+    arg_scope: i64,
+    out_count: &mut i64,
+    out_paths: &mut i64,
+    out_joined: &mut bool,
+    out_fact: &mut u64,
     eb: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let c = unsafe { &mut *c };
-    match op {
-        1 => {
-            let idx = c.p[0];
-            let sc_i = c.i[0];
-            let mut sc = CpgCall::default().p(0, idx).i(0, -1);
-            crate::try_status!(unsafe { sc_op(1, &mut sc, eb) });
-            let n = sc.i[1];
-            c.i[0] = n;
-            c.i[1] = 0;
-            c.u[0] = 0;
-            c.b[0] = false;
-            for i in 0..n {
-                sc.i[0] = i;
-                crate::try_status!(unsafe { sc_op(1, &mut sc, eb) });
-                let sv = match unsafe { read_spec(sc.p[3], 0, eb) } {
-                    Ok(v) => v,
-                    Err(s) => return s,
-                };
-                if sv.has_joined {
-                    c.b[0] = true;
-                }
-                if i == sc_i {
-                    c.i[1] = if sv.has_joined { 3 } else { 1 };
-                    c.u[0] = unsafe { sift_scope_fact_oid(idx) } as u64;
-                }
-            }
-            SiftStatus::Ok
+    let idx = arg_index;
+    let sc_i = arg_scope;
+    let mut count = 0;
+    let mut spec_ptr = ptr::null_mut();
+    crate::try_status!(unsafe { ffi::sift_sc_spec(idx, -1, &mut count, &mut spec_ptr, eb) });
+    let n = i64::from(count);
+    *out_count = n;
+    *out_paths = 0;
+    *out_fact = 0;
+    *out_joined = false;
+    for i in 0..n {
+        crate::try_status!(unsafe {
+            ffi::sift_sc_spec(idx, i as i32, &mut count, &mut spec_ptr, eb)
+        });
+        let sv = unsafe { read_spec(spec_ptr, 0) };
+        if sv.has_joined {
+            *out_joined = true;
         }
-        2 => unsafe { sc_memo_op(0, c.i[0], c, eb) },
-        3 => unsafe { sc_memo_op(1, c.i[0], c, eb) },
-        4 => match unsafe { crate::pg_prim::table_open_st(c.u[0] as u32, c.i[0] as c_int, eb) } {
-            Ok(r) => {
-                c.p[0] = r;
-                SiftStatus::Ok
-            }
-            Err(st) => st,
-        },
-        5 => {
-            unsafe { sift_cpg_table_close(c.p[0], NO_LOCK) };
-            SiftStatus::Ok
+        if i == sc_i {
+            *out_paths = if sv.has_joined { 3 } else { 1 };
+            *out_fact = unsafe { sift_scope_fact_oid(idx) } as u64;
         }
-        6 => unsafe { crate::common::open_index_into(c, 0, eb) },
-        7 => {
-            unsafe { sift_cpg_index_close(c.p[0], NO_LOCK) };
-            SiftStatus::Ok
-        }
-        8 => {
-            let (heap, idx) = (c.p[0], c.p[1]);
-            let mut sc = CpgCall::default().p(0, idx).i(0, c.i[0]);
-            crate::try_status!(unsafe { sc_op(1, &mut sc, eb) });
-            let j = c.i[1] as c_int;
-            let (mut rel, mut a, mut b, mut bt) = (ptr::null_mut(), 0i16, 0i16, 0u32);
-            crate::try_status!(unsafe {
-                sift_rs_scope_path_index(
-                    heap, idx, sc.p[3], j, &mut rel, &mut a, &mut b, &mut bt, eb,
-                )
-            });
-            let mut jrnl = 0u32;
-            if bt != 0 {
-                crate::try_status!(unsafe {
-                    sift_rs_scope_hop_journal(rel, j, a, b, bt, &mut jrnl, eb)
-                });
-            }
-            c.p[2] = rel;
-            c.u[0] = bt as u64;
-            c.u[1] = jrnl as u64;
-            c.i[2] = a as i64;
-            c.i[3] = b as i64;
-            SiftStatus::Ok
-        }
-        9 => {
-            let mut sc = *c;
-            sc.i[0] = 2;
-            let st = unsafe { sc_op(8, &mut sc, eb) };
-            on_ok(st, || c.i[0] = sc.i[1])
-        }
-        10 | 11 => {
-            let mut sc = *c;
-            sc.i[0] = 3;
-            sc.b[0] = op == 11;
-            let st = unsafe { sc_op(8, &mut sc, eb) };
-            on_ok(st, || c.i[0] = sc.i[1])
-        }
-        12 => {
-            unsafe { sift_conn_keys_free(c.p[0].cast()) };
-            SiftStatus::Ok
-        }
-        13 => match unsafe { sc_fwd_8(4, c, eb) } {
-            Ok(sc) => {
-                c.p[3] = sc.p[3];
-                c.u[2] = sc.u[2];
-                SiftStatus::Ok
-            }
-            Err(st) => st,
-        },
-        14 => match unsafe { sc_fwd_8(5, c, eb) } {
-            Ok(sc) => {
-                c.p[4] = sc.p[4];
-                c.u[1] = sc.u[1];
-                SiftStatus::Ok
-            }
-            Err(st) => st,
-        },
-        15 => {
-            unsafe { sift_conn_tags_add(c.p[0].cast(), c.p[1].cast(), c.u[0] as u32) };
-            SiftStatus::Ok
-        }
-        16 => match unsafe { sc_fwd_8(6, c, eb) } {
-            Ok(sc) => {
-                c.p[2] = sc.p[2];
-                SiftStatus::Ok
-            }
-            Err(st) => st,
-        },
-        17 => {
-            let vt = c.p[0].cast::<SiftConnTagsC>();
-            c.b[0] = !vt.is_null()
-                && unsafe { (*vt).fill.is_none() && !(*vt).all && !(*vt).saw_untagged };
-            SiftStatus::Ok
-        }
-        18 => {
-            let mut sc = *c;
-            sc.i[0] = 7;
-            sc.i[1] = c.i[0];
-            unsafe { sc_op(8, &mut sc, eb) }
-        }
-        19 => {
-            let idx = c.p[0];
-            if !unsafe { sift_col_is_index(idx) } {
-                c.i[0] = 0;
-                return SiftStatus::Ok;
-            }
-            let info = unsafe { cm_rel_info(idx) };
-            let mut rel_p = info.cache;
-            if rel_p.is_null() {
-                crate::try_status!(unsafe {
-                    sift_rs_col_build_rel(idx, info.index_context, &mut rel_p, eb)
-                });
+    }
+    SiftStatus::Ok
+}
 
-                unsafe { access::sift_cm_set_cache(idx, rel_p) };
-            }
-            let nscope = unsafe { (*(rel_p.cast::<CSiftColRel>())).nscope };
-            c.i[0] = nscope as i64;
-            if nscope == 0 {
-                return SiftStatus::Ok;
-            }
-            let mut heap = ptr::null_mut();
-            let st =
-                unsafe { sift_cpg_table_open(info.heap_oid, ACCESS_SHARE_LOCK, &mut heap, eb) };
-            if st != SiftStatus::Ok {
-                return st;
-            }
-            let mut sc = CpgCall::default().i(0, 8).b(0, false);
-            let st = unsafe { sc_op(8, &mut sc, eb) };
-            if st != SiftStatus::Ok {
-                unsafe { sift_cpg_table_close(heap, NO_LOCK) };
-                return st;
-            }
-            c.p[1] = heap;
-            c.p[2] = sc.p[1];
-            SiftStatus::Ok
+pub(super) unsafe fn resolve_hop(
+    arg_heap: *mut c_void,
+    arg_index: *mut c_void,
+    arg_scope: i64,
+    arg_hop: i64,
+    out_relation: &mut *mut c_void,
+    out_btree: &mut u64,
+    out_journal: &mut u64,
+    out_member: &mut i64,
+    out_key: &mut i64,
+    eb: *mut SiftErrBuf,
+) -> SiftStatus {
+    let (heap, idx) = (arg_heap, arg_index);
+    let mut count = 0;
+    let mut spec_ptr = ptr::null_mut();
+    crate::try_status!(unsafe {
+        ffi::sift_sc_spec(idx, arg_scope as i32, &mut count, &mut spec_ptr, eb)
+    });
+    let j = arg_hop as c_int;
+    let (mut rel, mut a, mut b, mut bt) = (ptr::null_mut(), 0i16, 0i16, 0u32);
+    crate::try_status!(unsafe {
+        sift_rs_scope_path_index(
+            heap, idx, spec_ptr, j, &mut rel, &mut a, &mut b, &mut bt, eb,
+        )
+    });
+    let mut jrnl = 0u32;
+    if bt != 0 {
+        crate::try_status!(unsafe { sift_rs_scope_hop_journal(rel, j, a, b, bt, &mut jrnl, eb) });
+    }
+    *out_relation = rel;
+    *out_btree = bt as u64;
+    *out_journal = jrnl as u64;
+    *out_member = a as i64;
+    *out_key = b as i64;
+    SiftStatus::Ok
+}
+
+pub(super) unsafe fn conn_keys_free(arg_keys: *mut c_void, _eb: *mut SiftErrBuf) -> SiftStatus {
+    unsafe { sift_conn_keys_free(arg_keys.cast()) };
+    SiftStatus::Ok
+}
+
+pub(super) unsafe fn tags_add(
+    arg_tags: *mut c_void,
+    arg_keys: *mut c_void,
+    arg_count: u64,
+    _eb: *mut SiftErrBuf,
+) -> SiftStatus {
+    unsafe { sift_conn_tags_add(arg_tags.cast(), arg_keys.cast(), arg_count as u32) };
+    SiftStatus::Ok
+}
+
+pub(super) unsafe fn tags_make(
+    arg_hop: i64,
+    arg_att: i64,
+    arg_keys: *mut c_void,
+    arg_km: *mut c_void,
+    arg_count: u64,
+    out_tags: &mut *mut c_void,
+    eb: *mut SiftErrBuf,
+) -> SiftStatus {
+    if arg_hop == 2 {
+        unsafe { ffi::sift_sc_lazy_tags(arg_att as i16, arg_keys, out_tags, eb) }
+    } else {
+        unsafe {
+            ffi::sift_sc_tags(
+                arg_att as i16,
+                arg_keys,
+                arg_count as u32,
+                arg_km,
+                out_tags,
+                eb,
+            )
         }
-        20 => {
-            unsafe { sift_cpg_table_close(c.p[0], NO_LOCK) };
-            let mut sc = CpgCall::default().i(0, 8).b(0, true).p(0, c.p[1]);
-            unsafe { sc_op(8, &mut sc, eb) }
-        }
-        21 => {
-            let idx = c.p[0];
-            let nsc = c.i[0] as i32;
-            let mask = c.u[0];
-            let (mut snap, mut segs, mut nsegs, mut ver, mut meta) =
-                (ptr::null_mut(), ptr::null_mut(), 0, 0, ptr::null_mut());
-            crate::try_status!(unsafe {
-                sift_cpg_dir_read(
-                    idx, &mut snap, &mut segs, &mut nsegs, &mut ver, &mut meta, eb,
-                )
-            });
-            let seg_arr = segs.cast::<crate::host::types::agg::SiftSegEntry>();
-            let (mut paid, mut rows, mut entries, mut ecol, mut stored) =
-                (0u64, 0u64, 0u64, 0.0f64, false);
-            for s in unsafe { sift_pg_base::guard::opt_slice(seg_arr, nsegs as usize) } {
-                if s.kind == SIFT_SEG_IMMUTABLE && (s.flags & SIFT_SEG_SCOPE) == 0 {
-                    rows += s.ndocs;
-                    stored = true;
-                }
-            }
-            let mut run_st = SiftStatus::Ok;
-            for i in 0..nsc {
-                if ((mask >> i) & 1) != 0 {
-                    let mut pc = CpgCall::default()
-                        .i(0, 9)
-                        .i(1, i as i64)
-                        .b(1, true)
-                        .p(0, idx)
-                        .p(1, meta);
-                    run_st = unsafe { sc_op(8, &mut pc, eb) };
-                    if run_st != SiftStatus::Ok {
-                        break;
-                    }
-                    paid += pc.u[0];
-                }
-                let mut kc = CpgCall::default().i(0, 9).i(1, i as i64).p(0, idx);
-                run_st = unsafe { sc_op(8, &mut kc, eb) };
-                if run_st != SiftStatus::Ok {
-                    break;
-                }
-                let kept = kc.i[2] as f64;
-                for j in 0..nsegs as usize {
-                    let s = unsafe { &*seg_arr.add(j) };
-                    if (s.flags & SIFT_SEG_SCOPE) != 0 && ((s.flags >> 8) & 0xff) as i32 == i {
-                        entries += s.ndocs;
-                        ecol += s.ndocs as f64 * kept;
-                    }
-                }
-            }
-            unsafe { sift_cpg_dir_free(snap) };
-            if run_st == SiftStatus::Ok {
-                c.u[1] = paid;
-                c.u[2] = rows;
-                c.u[3] = entries;
-                c.d[0] = ecol;
-                c.b[0] = stored;
-            }
-            run_st
-        }
-        22 => {
-            let (mut snap, mut segs, mut nsegs, mut ver, mut meta) =
-                (ptr::null_mut(), ptr::null_mut(), 0, 0, ptr::null_mut());
-            crate::try_status!(unsafe {
-                sift_cpg_dir_read(
-                    c.p[0], &mut snap, &mut segs, &mut nsegs, &mut ver, &mut meta, eb,
-                )
-            });
-            let mut fc = CpgCall::default()
-                .i(0, 9)
-                .i(1, c.i[0])
-                .b(0, true)
-                .p(0, meta)
-                .p(1, c.p[1]);
-            let st = unsafe { sc_op(8, &mut fc, eb) };
-            unsafe { sift_cpg_dir_free(snap) };
-            st
-        }
-        23 => match unsafe { resolve_tagatt_rs(c.u[0] as u32, c.p[0], c.p[1], eb) } {
-            Ok(a) => {
-                c.i[0] = a as i64;
-                SiftStatus::Ok
-            }
-            Err(s) => s,
-        },
-        24 => {
-            unsafe extern "C" {
-                pub(super) static mut sift_catalog_memo_hits: u64;
-            }
-            unsafe { sift_catalog_memo_hits += 1 };
-            SiftStatus::Ok
-        }
-        25 | 29 => {
-            let mut q = CpgCall::default();
-            unsafe { sift_cm_ks_q_pub(8, &mut q) };
-            c.b[0] = if op == 25 { q.b[2] } else { q.b[3] };
-            SiftStatus::Ok
-        }
-        26 => {
-            let mut sc = CpgCall::default().i(0, 10).i(1, 0);
-            unsafe { sc_op(8, &mut sc, eb) }
-        }
-        27 => {
-            c.u[0] = crate::host::sys::sift_cache_tick();
-            SiftStatus::Ok
-        }
-        28 => {
-            let msg = CString::new(format!(
-                "injected error before open {} of the journals",
-                c.i[0]
-            ))
-            .unwrap();
-            let hint = c"Raised by sift._test_scope_journals_open, which asks for it.";
-            unsafe { sift_r3_raise_err_try(11, msg.as_ptr(), ptr::null(), hint.as_ptr(), eb) }
-        }
-        30 => {
-            let mut sc = CpgCall::default().i(0, 10).i(1, 2).p(0, c.p[0]);
-            let st = unsafe { sc_op(8, &mut sc, eb) };
-            on_ok(st, || c.d[0] = sc.d[0])
-        }
-        31 => {
-            let rows = c.u[0] as f64;
-            let entries = c.u[1] as f64;
-            let ecol = c.d[0];
-            c.d[1] = 1500.0 * rows + 680.0 * ecol + 600.0 * 7.0 * entries;
-            SiftStatus::Ok
-        }
-        32 => {
-            unsafe extern "C" {
-                pub(super) static sift_col_scope_refresh_pct: c_int;
-            }
-            c.i[0] = i64::from(unsafe { sift_col_scope_refresh_pct });
-            SiftStatus::Ok
-        }
-        _ => SiftStatus::Ok,
     }
 }
 
-pub unsafe extern "C" fn sift_cpg_sm_op(
-    op: i32,
-    c: *mut CpgCall,
+pub(super) unsafe fn tags_via_added(
+    arg_tags: *mut c_void,
+    out_added: &mut bool,
+    _eb: *mut SiftErrBuf,
+) -> SiftStatus {
+    let vt = arg_tags.cast::<SiftConnTagsC>();
+    *out_added =
+        !vt.is_null() && unsafe { (*vt).fill.is_none() && !(*vt).all && !(*vt).saw_untagged };
+    SiftStatus::Ok
+}
+
+pub(super) unsafe fn stale_open(
+    arg_index: *mut c_void,
+    out_count: &mut i64,
+    out_heap: &mut *mut c_void,
+    out_snapshot: &mut *mut c_void,
     eb: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let c = unsafe { &mut *c };
-    match op {
-        1 => {
-            let mut flags = access::CmIndexFlags::default();
+    let idx = arg_index;
+    if !unsafe { sift_col_is_index(idx) } {
+        *out_count = 0;
+        return SiftStatus::Ok;
+    }
+    let info = unsafe { cm_rel_info(idx) };
+    let mut rel_p = info.cache;
+    if rel_p.is_null() {
+        crate::try_status!(unsafe {
+            sift_rs_col_build_rel(idx, info.index_context, &mut rel_p, eb)
+        });
 
-            crate::try_status!(unsafe {
-                access::sift_cm_index_flags(c.u[0] as u32, 0, &mut flags, eb)
-            });
-            c.b[0] = flags.pair; // indnatts==2 && indnkeyatts==2 && !unique && !pred && has relopts -> checked cleanly!
+        unsafe { access::sift_cm_set_cache(idx, rel_p) };
+    }
+    let nscope = unsafe { (*(rel_p.cast::<CSiftColRel>())).nscope };
+    *out_count = nscope as i64;
+    if nscope == 0 {
+        return SiftStatus::Ok;
+    }
+    let mut heap = ptr::null_mut();
+    let st = unsafe { sift_cpg_table_open(info.heap_oid, ACCESS_SHARE_LOCK, &mut heap, eb) };
+    if st != SiftStatus::Ok {
+        return st;
+    }
+    let st = unsafe { ffi::sift_sc_snapshot(out_snapshot, eb) };
+    if st != SiftStatus::Ok {
+        unsafe { sift_cpg_table_close(heap, NO_LOCK) };
+        return st;
+    }
+    *out_heap = heap;
+
+    SiftStatus::Ok
+}
+
+pub(super) unsafe fn stale_close(
+    arg_heap: *mut c_void,
+    arg_snap: *mut c_void,
+    _eb: *mut SiftErrBuf,
+) -> SiftStatus {
+    unsafe { sift_cpg_table_close(arg_heap, NO_LOCK) };
+    unsafe { ffi::sift_sc_release_snapshot(arg_snap) };
+    SiftStatus::Ok
+}
+
+pub(super) unsafe fn dir_summary(
+    arg_index: *mut c_void,
+    arg_count: i64,
+    arg_mask: u64,
+    out_paid: &mut u64,
+    out_rows: &mut u64,
+    out_entries: &mut u64,
+    out_columns: &mut f64,
+    out_stored: &mut bool,
+    eb: *mut SiftErrBuf,
+) -> SiftStatus {
+    let idx = arg_index;
+    let nsc = arg_count as i32;
+    let mask = arg_mask;
+    let (mut snap, mut segs, mut nsegs, mut ver, mut meta) =
+        (ptr::null_mut(), ptr::null_mut(), 0, 0, ptr::null_mut());
+    crate::try_status!(unsafe {
+        sift_cpg_dir_read(
+            idx, &mut snap, &mut segs, &mut nsegs, &mut ver, &mut meta, eb,
+        )
+    });
+    let seg_arr = segs.cast::<crate::host::types::agg::SiftSegEntry>();
+    let (mut paid, mut rows, mut entries, mut ecol, mut stored) = (0u64, 0u64, 0u64, 0.0f64, false);
+    for i in 0..nsegs as usize {
+        let s = unsafe { &*seg_arr.add(i) };
+        if s.kind == SIFT_SEG_IMMUTABLE && (s.flags & SIFT_SEG_SCOPE) == 0 {
+            rows += s.ndocs;
+            stored = true;
+        }
+    }
+    let mut run_st = SiftStatus::Ok;
+    for i in 0..nsc {
+        if ((mask >> i) & 1) != 0 {
+            let mut part_paid = 0;
+            run_st = unsafe { ffi::sift_sc_paid(idx, meta, i, &mut part_paid, eb) };
+            if run_st != SiftStatus::Ok {
+                break;
+            }
+            paid += part_paid;
+        }
+        let mut kept = 0;
+        run_st = unsafe { ffi::sift_sc_kept(idx, i, &mut kept, eb) };
+        if run_st != SiftStatus::Ok {
+            break;
+        }
+        let kept = f64::from(kept);
+        for j in 0..nsegs as usize {
+            let s = unsafe { &*seg_arr.add(j) };
+            if (s.flags & SIFT_SEG_SCOPE) != 0 && ((s.flags >> 8) & 0xff) as i32 == i {
+                entries += s.ndocs;
+                ecol += s.ndocs as f64 * kept;
+            }
+        }
+    }
+    unsafe { sift_cpg_dir_free(snap) };
+    if run_st == SiftStatus::Ok {
+        *out_paid = paid;
+        *out_rows = rows;
+        *out_entries = entries;
+        *out_columns = ecol;
+        *out_stored = stored;
+    }
+    run_st
+}
+
+pub(super) unsafe fn scope_floor_get(
+    arg_index: *mut c_void,
+    arg_stamp: *mut c_void,
+    arg_scope: i64,
+    eb: *mut SiftErrBuf,
+) -> SiftStatus {
+    let (mut snap, mut segs, mut nsegs, mut ver, mut meta) =
+        (ptr::null_mut(), ptr::null_mut(), 0, 0, ptr::null_mut());
+    crate::try_status!(unsafe {
+        sift_cpg_dir_read(
+            arg_index, &mut snap, &mut segs, &mut nsegs, &mut ver, &mut meta, eb,
+        )
+    });
+    unsafe {
+        ffi::sift_sc_floor(meta, arg_scope as i32, arg_stamp);
+        sift_cpg_dir_free(snap)
+    };
+    SiftStatus::Ok
+}
+
+pub(super) unsafe fn tagatt(
+    arg_owner: u64,
+    arg_heap: *mut c_void,
+    arg_index: *mut c_void,
+    out_att: &mut i64,
+    eb: *mut SiftErrBuf,
+) -> SiftStatus {
+    match unsafe { resolve_tagatt_rs(arg_owner as u32, arg_heap, arg_index, eb) } {
+        Ok(a) => {
+            *out_att = a as i64;
             SiftStatus::Ok
         }
-        2 => unsafe { sc_memo_op(0, 2, c, eb) },
-        3 => unsafe { sc_memo_op(1, 2, c, eb) },
-        4 => {
-            let mut sc = CpgCall::default().i(0, 0).u(0, c.u[0]);
-            let st = unsafe { sc_op(9, &mut sc, eb) };
-            on_ok(st, || c.p[0] = sc.p[0])
-        }
-        5 => {
-            let rel = c.p[1];
-            let relid = unsafe { sift_cpg_rel_oid(rel) };
-            let (m, k) = match unsafe { sc_attnames2(relid, c.i[0] as i16, c.i[1] as i16, eb) } {
-                Ok(v) => v,
-                Err(st) => return st,
-            };
-            let mut oc = CpgCall::default().i(0, 1).u(0, relid as u64);
-            crate::try_status!(unsafe { sc_op(9, &mut oc, eb) });
-            if !oc.b[0] {
-                let sv = match unsafe { read_spec(c.p[0], 0, eb) } {
-                    Ok(v) => v,
-                    Err(s) => return s,
-                };
-                let js = match unsafe { jstmt_str(rel, m, k, false, eb) } {
-                    Ok(v) => v,
-                    Err(s) => return s,
-                };
-                let kn = unsafe { cstr_lossy(sv.key_name) };
-                let rname = unsafe { cstr_lossy(sift_cpg_rel_name(rel)) };
-                let msg = CString::new(format!(
+        Err(s) => s,
+    }
+}
+pub(super) fn memo_hit() {
+    unsafe extern "C" {
+        static mut sift_catalog_memo_hits: u64;
+    }
+    unsafe { sift_catalog_memo_hits += 1 };
+}
+
+pub(super) unsafe fn step_err(arg_steps: i64, eb: *mut SiftErrBuf) -> SiftStatus {
+    let msg = CString::new(format!(
+        "injected error before open {} of the journals",
+        arg_steps
+    ))
+    .unwrap();
+    let hint = c"Raised by sift._test_scope_journals_open, which asks for it.";
+    unsafe { sift_r3_raise_err_try(11, msg.as_ptr(), ptr::null(), hint.as_ptr(), eb) }
+}
+
+pub(super) unsafe fn refresh_price(
+    arg_rows: u64,
+    arg_entries: u64,
+    arg_columns: f64,
+    out_price: &mut f64,
+    _eb: *mut SiftErrBuf,
+) -> SiftStatus {
+    let rows = arg_rows as f64;
+    let entries = arg_entries as f64;
+    let ecol = arg_columns;
+    *out_price = 1500.0 * rows + 680.0 * ecol + 600.0 * 7.0 * entries;
+    SiftStatus::Ok
+}
+
+pub(super) unsafe fn scope_refresh_pct(out_percent: &mut i64, _eb: *mut SiftErrBuf) -> SiftStatus {
+    unsafe extern "C" {
+        pub(super) static sift_col_scope_refresh_pct: c_int;
+    }
+    *out_percent = i64::from(unsafe { sift_col_scope_refresh_pct });
+    SiftStatus::Ok
+}
+
+pub(super) unsafe fn journal_managed_precheck(
+    arg_index: u64,
+    out_pair: &mut bool,
+    eb: *mut SiftErrBuf,
+) -> SiftStatus {
+    let mut flags = access::CmIndexFlags::default();
+
+    crate::try_status!(unsafe { access::sift_cm_index_flags(arg_index as u32, 0, &mut flags, eb) });
+    *out_pair = flags.pair; // indnatts==2 && indnkeyatts==2 && !unique && !pred && has relopts -> checked cleanly!
+    SiftStatus::Ok
+}
+
+pub(super) unsafe fn journal_make_lock_check(
+    arg_spec: *mut c_void,
+    arg_rel: *mut c_void,
+    arg_member: i64,
+    arg_key: i64,
+    eb: *mut SiftErrBuf,
+) -> SiftStatus {
+    let rel = arg_rel;
+    let relid = unsafe { sift_cpg_rel_oid(rel) };
+    let (m, k) = match unsafe { sc_attnames2(relid, arg_member as i16, arg_key as i16, eb) } {
+        Ok(v) => v,
+        Err(st) => return st,
+    };
+    let mut owner = false;
+    crate::try_status!(unsafe { ffi::sift_sc_owner(relid, &mut owner, eb) });
+    if !owner {
+        let sv = unsafe { read_spec(arg_spec, 0) };
+        let js = match unsafe { jstmt_str(rel, m, k, false, eb) } {
+            Ok(v) => v,
+            Err(s) => return s,
+        };
+        let kn = unsafe { cstr_lossy(sv.key_name) };
+        let rname = unsafe { cstr_lossy(sift_cpg_rel_name(rel)) };
+        let msg = CString::new(format!(
                     "scope \"{kn}\": \"{rname}\" has no sift_col index that journals its changes, and this role cannot make one: it does not own the table"
                 ))
                 .unwrap();
-                let hint = CString::new(format!("The owner of the table makes it: {js}.")).unwrap();
-                return unsafe {
-                    sift_r3_raise_err_try(17, msg.as_ptr(), ptr::null(), hint.as_ptr(), eb)
-                };
-            }
-            crate::try_status!(unsafe {
-                sift_rs_col_drain_writers(relid, SHARE_ROW_EXCLUSIVE_LOCK, eb)
-            });
-            crate::try_status!(unsafe {
-                access::sift_cm_lock_oid(relid as u64, SHARE_ROW_EXCLUSIVE_LOCK as i64, eb)
-            });
-            #[cfg(feature = "testing")]
-            {
-                let mut wc = CpgCall::default();
-                wc.i[0] = 9;
-                crate::try_status!(unsafe { sc_op(9, &mut wc, eb) });
-            }
-            SiftStatus::Ok
+        let hint = CString::new(format!("The owner of the table makes it: {js}.")).unwrap();
+        return unsafe { sift_r3_raise_err_try(17, msg.as_ptr(), ptr::null(), hint.as_ptr(), eb) };
+    }
+    crate::try_status!(unsafe { sift_rs_col_drain_writers(relid, SHARE_ROW_EXCLUSIVE_LOCK, eb) });
+    crate::try_status!(unsafe {
+        access::sift_cm_lock_oid(relid as u64, SHARE_ROW_EXCLUSIVE_LOCK as i64, eb)
+    });
+    #[cfg(feature = "testing")]
+    {
+        crate::try_status!(unsafe { ffi::sift_sc_wait_lock(eb) });
+    }
+    SiftStatus::Ok
+}
+
+pub(super) unsafe fn journal_make_build_and_finish(
+    arg_spec: *mut c_void,
+    arg_rel: *mut c_void,
+    arg_member: i64,
+    arg_key: i64,
+    arg_empty: bool,
+    out_journal: &mut u32,
+    eb: *mut SiftErrBuf,
+) -> SiftStatus {
+    let rel = arg_rel;
+    let relid = unsafe { sift_cpg_rel_oid(rel) };
+    let (m, k) = match unsafe { sc_attnames2(relid, arg_member as i16, arg_key as i16, eb) } {
+        Ok(v) => v,
+        Err(st) => return st,
+    };
+    let (js_plain, js_conc) = match (|| -> Result<_, SiftStatus> {
+        Ok((unsafe { jstmt_str(rel, m, k, false, eb) }?, unsafe {
+            jstmt_str(rel, m, k, true, eb)
+        }?))
+    })() {
+        Ok(v) => v,
+        Err(s) => return s,
+    };
+    let js_plain_c = CString::new(js_plain).unwrap();
+    let mut journal_name = ptr::null_mut();
+    crate::try_status!(unsafe { ffi::sift_sc_journal_name(rel, m, k, &mut journal_name, eb) });
+    let sv = unsafe { read_spec(arg_spec, 0) };
+    let kn = unsafe { cstr_lossy(sv.key_name) };
+    let rname = unsafe { cstr_lossy(sift_cpg_rel_name(rel)) };
+    let name = unsafe { cstr_lossy(journal_name) };
+    let ms = unsafe { cstr_lossy(m) };
+    let ks = unsafe { cstr_lossy(k) };
+    let (msg, det, hint) = if arg_empty {
+        (
+            format!(
+                "scope \"{kn}\": making the journal index \"{name}\" of \"{rname}\" ({ms}, {ks}) in the validation of this statement"
+            ),
+            format!(
+                "The writers of \"{rname}\" wait only until this transaction ends; the index is filled while they go on and is valid when the statement ends. The index goes with the last scope index that uses it."
+            ),
+            format!("To name it, place it or keep it, make it first: {js_conc}."),
+        )
+    } else {
+        (
+            format!(
+                "scope \"{kn}\": making the journal index \"{name}\" of \"{rname}\" ({ms}, {ks})"
+            ),
+            format!(
+                "The writers of \"{rname}\" wait until the build of this index ends, as for CREATE INDEX on it, for as long as it takes to read the relation. The index goes with the last scope index that uses it."
+            ),
+            format!(
+                "To build it without blocking the writers, name it, place it or keep it, make it first: {js_conc}."
+            ),
+        )
+    };
+    let (mc, dc, hc) = (
+        CString::new(msg).unwrap(),
+        CString::new(det).unwrap(),
+        CString::new(hint).unwrap(),
+    );
+    crate::try_status!(unsafe {
+        sift_cpg_ereport_msg(NOTICE_ELEVEL, mc.as_ptr(), dc.as_ptr(), hc.as_ptr(), eb)
+    });
+    unsafe {
+        ffi::sift_sc_create_journal(
+            rel,
+            m,
+            k,
+            js_plain_c.as_ptr(),
+            journal_name,
+            arg_empty,
+            out_journal,
+            eb,
+        )
+    }
+}
+
+pub(super) unsafe fn journal_drop_one(arg_index: u64, eb: *mut SiftErrBuf) -> SiftStatus {
+    let idx = arg_index as u32;
+    let mut edge_heap = 0;
+    let st = unsafe { ffi::sift_sc_index_heap(idx, true, &mut edge_heap, eb) };
+    if st != SiftStatus::Ok || edge_heap == 0 {
+        return st;
+    }
+    let heap = edge_heap;
+    let mut used = false;
+    let st = unsafe { ffi::sift_sc_journal_used(idx, &mut used, eb) };
+    if st != SiftStatus::Ok || used {
+        return st;
+    }
+    let mut got = false;
+    let st = unsafe { sift_r3_lock_conditional_oid_try(heap, ACCESS_EXCLUSIVE_LOCK, &mut got, eb) };
+    if st != SiftStatus::Ok || !got {
+        return st;
+    }
+    let mut st = unsafe { ffi::sift_sc_index_heap(idx, true, &mut edge_heap, eb) };
+    if st == SiftStatus::Ok {
+        st = unsafe { ffi::sift_sc_journal_used(idx, &mut used, eb) };
+    }
+    if st != SiftStatus::Ok {
+        return st;
+    }
+    if edge_heap != heap || used {
+        return unsafe { sift_r3_lock_unlock_oid_try(heap, ACCESS_EXCLUSIVE_LOCK, eb) };
+    }
+    unsafe { crate::ks_host::sift_ks_drop_relation(idx, eb) }
+}
+
+pub(super) unsafe fn journal_rel_index_list(
+    arg_rel: *mut c_void,
+    out_oids: &mut *mut c_void,
+    out_count: &mut u64,
+    eb: *mut SiftErrBuf,
+) -> SiftStatus {
+    let mut lc_i1: i64 = 0;
+    let mut lc_p1: *mut c_void = ptr::null_mut();
+    let st = unsafe { access::sift_cm_index_oids(arg_rel, &mut lc_p1, &mut lc_i1, eb) };
+    on_ok(st, || {
+        *out_oids = lc_p1;
+        *out_count = lc_i1 as u64;
+    })
+}
+
+pub(super) unsafe fn journal_cand_check(
+    arg_oid: u64,
+    arg_btree: u64,
+    arg_member: i64,
+    arg_key: i64,
+    arg_pending: bool,
+    arg_have_pred: bool,
+    arg_pred: *mut c_void,
+    out_loaded: &mut bool,
+    out_predicate: &mut *mut c_void,
+    out_index: &mut *mut c_void,
+    out_valid: &mut bool,
+    eb: *mut SiftErrBuf,
+) -> SiftStatus {
+    let mut idx = ptr::null_mut();
+    crate::try_status!(unsafe {
+        sift_cpg_index_open(arg_oid as u32, ACCESS_SHARE_LOCK, &mut idx, eb)
+    });
+    let info = unsafe { cm_rel_info(idx) };
+    let mut ok = unsafe { sift_col_is_index(idx) }
+        && info.ready_and_live
+        && (info.valid || arg_pending)
+        && unsafe {
+            core::ffi::CStr::from_ptr(sift_col_options_row_key(idx)).to_bytes() == b"ctid"
         }
-        6 => {
-            let rel = c.p[1];
-            let relid = unsafe { sift_cpg_rel_oid(rel) };
-            let (m, k) = match unsafe { sc_attnames2(relid, c.i[0] as i16, c.i[1] as i16, eb) } {
-                Ok(v) => v,
-                Err(st) => return st,
-            };
-            let (js_plain, js_conc) = match (|| -> Result<_, SiftStatus> {
-                Ok((unsafe { jstmt_str(rel, m, k, false, eb) }?, unsafe {
-                    jstmt_str(rel, m, k, true, eb)
-                }?))
-            })() {
-                Ok(v) => v,
-                Err(s) => return s,
-            };
-            let js_plain_c = CString::new(js_plain).unwrap();
-            let mut nc = CpgCall::default()
-                .i(0, 10)
-                .p(1, rel)
-                .p(2, m.cast())
-                .p(3, k.cast());
-            crate::try_status!(unsafe { sc_op(9, &mut nc, eb) });
-            let sv = match unsafe { read_spec(c.p[0], 0, eb) } {
-                Ok(v) => v,
-                Err(s) => return s,
-            };
-            let kn = unsafe { cstr_lossy(sv.key_name) };
-            let rname = unsafe { cstr_lossy(sift_cpg_rel_name(rel)) };
-            let name = unsafe { cstr_lossy(nc.p[5].cast()) };
-            let ms = unsafe { cstr_lossy(m) };
-            let ks = unsafe { cstr_lossy(k) };
-            let (msg, det, hint) = if c.b[0] {
-                (
-                    format!(
-                        "scope \"{kn}\": making the journal index \"{name}\" of \"{rname}\" ({ms}, {ks}) in the validation of this statement"
-                    ),
-                    format!(
-                        "The writers of \"{rname}\" wait only until this transaction ends; the index is filled while they go on and is valid when the statement ends. The index goes with the last scope index that uses it."
-                    ),
-                    format!("To name it, place it or keep it, make it first: {js_conc}."),
-                )
-            } else {
-                (
-                    format!(
-                        "scope \"{kn}\": making the journal index \"{name}\" of \"{rname}\" ({ms}, {ks})"
-                    ),
-                    format!(
-                        "The writers of \"{rname}\" wait until the build of this index ends, as for CREATE INDEX on it, for as long as it takes to read the relation. The index goes with the last scope index that uses it."
-                    ),
-                    format!(
-                        "To build it without blocking the writers, name it, place it or keep it, make it first: {js_conc}."
-                    ),
-                )
-            };
-            let (mc, dc, hc) = (
-                CString::new(msg).unwrap(),
-                CString::new(det).unwrap(),
-                CString::new(hint).unwrap(),
-            );
-            crate::try_status!(unsafe {
-                sift_cpg_ereport_msg(NOTICE_ELEVEL, mc.as_ptr(), dc.as_ptr(), hc.as_ptr(), eb)
-            });
-            let mut sc = CpgCall::default()
-                .i(0, 2)
-                .p(1, rel)
-                .p(2, m.cast())
-                .p(3, k.cast())
-                .p(4, js_plain_c.as_ptr() as *mut c_void)
-                .p(5, nc.p[5])
-                .b(0, c.b[0]);
-            let st = unsafe { sc_op(9, &mut sc, eb) };
-            on_ok(st, || c.u[0] = sc.u[0])
+        && unsafe { *(info.keys) } == arg_member as i16;
+    if ok {
+        let mut ic_res: i64 = arg_key;
+        let st = unsafe { access::sift_cm_index_column(idx, &mut ic_res, eb) };
+        if st != SiftStatus::Ok {
+            unsafe { sift_cpg_index_close(idx, ACCESS_SHARE_LOCK) };
+            return st;
         }
-        7 => {
-            let mut sc = CpgCall::default();
-            sc.i[0] = 3;
-            let st = unsafe { sc_op(9, &mut sc, eb) };
-            on_ok(st, || {
-                c.p[0] = sc.p[0];
-                c.u[0] = sc.u[0];
-            })
+        ok = ic_res != 0;
+    }
+    if ok && !unsafe { crate::ks_host::sift_ks_binary_upgrade() } {
+        let quar = unsafe { crate::host::agg::sift_index_quarantined(idx) };
+        if quar {
+            ok = false;
+        } else {
+            match unsafe { cm_peek_format(idx, eb) } {
+                Ok((st_k, maj, fl)) => {
+                    ok = st_k == SIFT_FMT_KNOWN as u64
+                        && maj == SIFT_FORMAT_MAJOR as u16
+                        && (fl & u64::from(SIFT_META_QUARANTINED)) == 0;
+                }
+                Err(s) => {
+                    unsafe { sift_cpg_index_close(idx, ACCESS_SHARE_LOCK) };
+                    return s;
+                }
+            }
         }
-        8 => {
-            let idx = c.u[0] as u32;
-            let mut gc = CpgCall::default().i(0, 7).u(0, idx as u64).b(0, true);
-            let st = unsafe { sc_op(7, &mut gc, eb) };
-            if st != SiftStatus::Ok || gc.u[1] == 0 {
-                return st;
-            }
-            let heap = gc.u[1] as u32;
-            let mut uc = CpgCall::default().i(0, 4).u(0, idx as u64);
-            let st = unsafe { sc_op(9, &mut uc, eb) };
-            if st != SiftStatus::Ok || uc.b[0] {
-                return st;
-            }
-            let mut got = false;
-            let st = unsafe {
-                sift_r3_lock_conditional_oid_try(heap, ACCESS_EXCLUSIVE_LOCK, &mut got, eb)
-            };
-            if st != SiftStatus::Ok || !got {
-                return st;
-            }
-            let mut st = unsafe { sc_op(7, &mut gc, eb) };
-            if st == SiftStatus::Ok {
-                st = unsafe { sc_op(9, &mut uc, eb) };
-            }
+    }
+    *out_predicate = arg_pred;
+    *out_loaded = arg_have_pred;
+    if ok {
+        if !arg_have_pred {
+            let st = unsafe { ffi::sift_sc_predicate(arg_btree as u32, out_predicate, eb) };
             if st != SiftStatus::Ok {
+                unsafe { sift_cpg_index_close(idx, ACCESS_SHARE_LOCK) };
                 return st;
             }
-            if gc.u[1] as u32 != heap || uc.b[0] {
-                return unsafe { sift_r3_lock_unlock_oid_try(heap, ACCESS_EXCLUSIVE_LOCK, eb) };
-            }
-            unsafe { ks_cat_act(0, idx, 0, 0, ptr::null(), eb) }
+
+            *out_loaded = true;
         }
-        9 => {
-            let mut gc = CpgCall::default().i(0, 7).u(0, c.u[0]);
-            let st = unsafe { sc_op(7, &mut gc, eb) };
-            on_ok(st, || c.u[1] = gc.u[1])
+        let st = unsafe { ffi::sift_sc_implied(idx, *out_predicate, &mut ok, eb) };
+        if st != SiftStatus::Ok {
+            unsafe { sift_cpg_index_close(idx, ACCESS_SHARE_LOCK) };
+            return st;
         }
-        10 | 11 => {
-            let mut sc = *c;
-            sc.i[0] = if op == 10 { 5 } else { 6 };
-            let st = unsafe { sc_op(9, &mut sc, eb) };
-            if op == 10 && st == SiftStatus::Ok {
-                c.u[2] = sc.u[2];
-            }
-            st
+    }
+    if !ok {
+        unsafe { sift_cpg_index_close(idx, ACCESS_SHARE_LOCK) };
+    }
+    *out_index = if ok { idx } else { ptr::null_mut() };
+    *out_valid = ok;
+    SiftStatus::Ok
+}
+
+pub(super) unsafe fn journal_cand_rank(
+    arg_oid: u64,
+    arg_open_index: *mut c_void,
+    out_att: &mut i64,
+    eb: *mut SiftErrBuf,
+) -> SiftStatus {
+    let open_here = arg_open_index.is_null();
+    let mut idx = arg_open_index;
+    if open_here {
+        let st = unsafe { sift_cpg_index_open(arg_oid as u32, ACCESS_SHARE_LOCK, &mut idx, eb) };
+        if st != SiftStatus::Ok {
+            return st;
         }
-        12 => {
-            let mut lc_i1: i64 = 0;
-            let mut lc_p1: *mut c_void = ptr::null_mut();
-            let st = unsafe { access::sift_cm_index_oids(c.p[0], &mut lc_p1, &mut lc_i1, eb) };
-            on_ok(st, || {
-                c.p[1] = lc_p1;
-                c.u[0] = lc_i1 as u64;
-            })
+    }
+    let mut att = 0;
+    let st = unsafe { ffi::sift_sc_tagatt(idx, &mut att, eb) };
+    if open_here {
+        unsafe { sift_cpg_index_close(idx, ACCESS_SHARE_LOCK) };
+    }
+    if st == SiftStatus::Ok {
+        *out_att = i64::from(att);
+    }
+    st
+}
+
+pub(super) unsafe fn journal_close(arg_index: *mut c_void, _eb: *mut SiftErrBuf) -> SiftStatus {
+    unsafe { sift_cpg_index_close(arg_index, ACCESS_SHARE_LOCK) };
+    SiftStatus::Ok
+}
+
+pub(super) unsafe fn journal_alter_check(
+    arg_index: *mut c_void,
+    eb: *mut SiftErrBuf,
+) -> SiftStatus {
+    if unsafe { crate::am::tramps::sift_col_track_ctid(arg_index) } {
+        return SiftStatus::Ok;
+    }
+    let users =
+        match unsafe { crate::scope::tramps::scope_users_vec(sift_cpg_rel_oid(arg_index), eb) } {
+            Ok(v) => v,
+            Err(s) => return s,
+        };
+    let Some(&user) = users.first() else {
+        return SiftStatus::Ok;
+    };
+    let (un, qun) = match (|| -> Result<(*mut c_char, *const c_char), SiftStatus> {
+        let (mut un, mut qun) = (ptr::null_mut(), ptr::null());
+        let st = unsafe { sift_r3_lock_rel_name_try(user, &mut un, eb) };
+        if st != SiftStatus::Ok {
+            return Err(st);
         }
-        13 => {
-            let mut idx = ptr::null_mut();
-            crate::try_status!(unsafe {
-                sift_cpg_index_open(c.u[0] as u32, ACCESS_SHARE_LOCK, &mut idx, eb)
-            });
-            let info = unsafe { cm_rel_info(idx) };
-            let mut ok = unsafe { sift_col_is_index(idx) }
-                && info.ready_and_live
-                && (info.valid || c.b[0])
-                && unsafe {
-                    core::ffi::CStr::from_ptr(sift_col_options_row_key(idx)).to_bytes() == b"ctid"
-                }
-                && unsafe { *(info.keys) } == c.i[0] as i16;
-            if ok {
-                let mut ic_res: i64 = c.i[1];
-                let st = unsafe { access::sift_cm_index_column(idx, &mut ic_res, eb) };
-                if st != SiftStatus::Ok {
-                    unsafe { sift_cpg_index_close(idx, ACCESS_SHARE_LOCK) };
-                    return st;
-                }
-                ok = ic_res != 0;
-            }
-            let mut q = CpgCall::default();
-            unsafe { sift_cm_ks_q_pub(8, &mut q) };
-            if ok && !q.b[3] {
-                let quar = unsafe { crate::host::agg::sift_index_quarantined(idx) };
-                if quar {
-                    ok = false;
-                } else {
-                    match unsafe { cm_peek_format(idx, eb) } {
-                        Ok((st_k, maj, fl)) => {
-                            ok = st_k == SIFT_FMT_KNOWN as u64
-                                && maj == SIFT_FORMAT_MAJOR as u16
-                                && (fl & u64::from(SIFT_META_QUARANTINED)) == 0;
-                        }
-                        Err(s) => {
-                            unsafe { sift_cpg_index_close(idx, ACCESS_SHARE_LOCK) };
-                            return s;
-                        }
-                    }
-                }
-            }
-            if ok {
-                let mut pc = CpgCall::default().i(0, 7).p(0, idx);
-                if !c.b[1] {
-                    let mut gc = CpgCall::default();
-                    gc.u[0] = c.u[1];
-                    let st = unsafe { sc_op(6, &mut gc, eb) };
-                    if st != SiftStatus::Ok {
-                        unsafe { sift_cpg_index_close(idx, ACCESS_SHARE_LOCK) };
-                        return st;
-                    }
-                    c.p[0] = gc.p[2];
-                    c.b[1] = true;
-                }
-                pc.p[1] = c.p[0];
-                let st = unsafe { sc_op(9, &mut pc, eb) };
-                if st != SiftStatus::Ok {
-                    unsafe { sift_cpg_index_close(idx, ACCESS_SHARE_LOCK) };
-                    return st;
-                }
-                ok = pc.b[0];
-            }
-            if !ok {
-                unsafe { sift_cpg_index_close(idx, ACCESS_SHARE_LOCK) };
-            }
-            c.p[1] = if ok { idx } else { ptr::null_mut() };
-            c.b[2] = ok;
-            SiftStatus::Ok
+        let st = unsafe { sift_r3_proj_quote_ident(un, &mut qun, eb) };
+        if st != SiftStatus::Ok {
+            return Err(st);
         }
-        14 => {
-            let open_here = c.p[0].is_null();
-            let mut idx = c.p[0];
-            if open_here {
-                let st =
-                    unsafe { sift_cpg_index_open(c.u[0] as u32, ACCESS_SHARE_LOCK, &mut idx, eb) };
-                if st != SiftStatus::Ok {
-                    return st;
-                }
-            }
-            let mut sc = CpgCall::default().i(0, 8).p(0, idx);
-            let st = unsafe { sc_op(9, &mut sc, eb) };
-            if open_here {
-                unsafe { sift_cpg_index_close(idx, ACCESS_SHARE_LOCK) };
-            }
-            if st == SiftStatus::Ok {
-                c.i[0] = sc.i[1];
-            }
-            st
-        }
-        15 => {
-            unsafe { sift_cpg_index_close(c.p[0], ACCESS_SHARE_LOCK) };
-            SiftStatus::Ok
-        }
-        16 => {
-            let mut q = CpgCall::default();
-            unsafe { sift_cm_ks_q_pub(8, &mut q) };
-            c.b[0] = q.b[3];
-            SiftStatus::Ok
-        }
-        17 => {
-            if unsafe { crate::am::tramps::sift_col_track_ctid(c.p[0]) } {
-                return SiftStatus::Ok;
-            }
-            let users = match unsafe {
-                crate::scope::tramps::scope_users_vec(sift_cpg_rel_oid(c.p[0]), eb)
-            } {
-                Ok(v) => v,
-                Err(s) => return s,
-            };
-            let Some(&user) = users.first() else {
-                return SiftStatus::Ok;
-            };
-            let (un, qun) = match (|| -> Result<(*mut c_char, *const c_char), SiftStatus> {
-                let (mut un, mut qun) = (ptr::null_mut(), ptr::null());
-                let st = unsafe { sift_r3_lock_rel_name_try(user, &mut un, eb) };
-                if st != SiftStatus::Ok {
-                    return Err(st);
-                }
-                let st = unsafe { sift_r3_proj_quote_ident(un, &mut qun, eb) };
-                if st != SiftStatus::Ok {
-                    return Err(st);
-                }
-                Ok((un, qun))
-            })() {
-                Ok(v) => v,
-                Err(st) => return st,
-            };
-            let iname = unsafe { cstr_lossy(sift_cpg_rel_name(c.p[0])) };
-            let uns = unsafe { cstr_lossy(un) };
-            let quns = unsafe { cstr_lossy(qun) };
-            let msg = CString::new(format!(
-                "index \"{iname}\" is the journal of a scope of index \"{uns}\""
-            ))
-            .unwrap();
-            let hint = CString::new(format!(
+        Ok((un, qun))
+    })() {
+        Ok(v) => v,
+        Err(st) => return st,
+    };
+    let iname = unsafe { cstr_lossy(sift_cpg_rel_name(arg_index)) };
+    let uns = unsafe { cstr_lossy(un) };
+    let quns = unsafe { cstr_lossy(qun) };
+    let msg = CString::new(format!(
+        "index \"{iname}\" is the journal of a scope of index \"{uns}\""
+    ))
+    .unwrap();
+    let hint = CString::new(format!(
                 "The journal keeps track_changes = 'ctid': a read of the scope index learns from it which pairs changed. DROP INDEX {quns} first to give the scope up."
             ))
             .unwrap();
-            unsafe { sift_r3_raise_err_try(2, msg.as_ptr(), ptr::null(), hint.as_ptr(), eb) }
-        }
-        _ => SiftStatus::Ok,
-    }
+    unsafe { sift_r3_raise_err_try(2, msg.as_ptr(), ptr::null(), hint.as_ptr(), eb) }
 }

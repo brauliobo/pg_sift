@@ -27,7 +27,6 @@ use crate::f2::storage::codec::shred_dyn::{
     sift_rs_dyn_subcol_type_mask, sift_rs_dyn_subcol_zone,
 };
 use crate::f2::storage::common::pg_alloc_cur;
-use crate::f2::storage::root::host::F2rCall;
 
 #[repr(C)]
 pub(crate) struct RsHandle {
@@ -90,15 +89,15 @@ pub(crate) unsafe fn wrap_mcxt_handle(
     if rs.is_null() {
         return ptr::null_mut();
     }
-    let mut c = F2rCall::new().with_ptrs([rs, drop_cb as *mut c_void]);
+    let mut handle = ptr::null_mut();
     let mut eb = SiftErrBuf::zeroed();
-    let st = unsafe { c.e(201, &mut eb) };
+    let st = unsafe { f2e_wrap(rs, drop_cb, &mut handle, &mut eb) };
     unsafe { check_pg_st(st, &eb) };
-    c.p[2]
+    handle
 }
 
 pub(crate) unsafe fn append_and_free(
-    mode: i64,
+    append: AppendFn,
     dst: *mut c_void,
     ptr: *mut u8,
     len: usize,
@@ -107,11 +106,7 @@ pub(crate) unsafe fn append_and_free(
 ) {
     let mut eb = SiftErrBuf::zeroed();
     let st = if write && len > 0 {
-        let mut c = F2rCall::new()
-            .with_i([mode])
-            .with_ptrs([dst, ptr.cast()])
-            .with_u([len as u64]);
-        unsafe { c.e(204, &mut eb) }
+        unsafe { append(dst, ptr, len, &mut eb) }
     } else {
         SiftStatus::Ok
     };
@@ -119,23 +114,12 @@ pub(crate) unsafe fn append_and_free(
     unsafe { check_pg_st(st, &eb) };
 }
 
-pub(crate) unsafe fn append_bytes(
-    mode: i64,
-    dst: *mut c_void,
-    ptr: *const u8,
-    len: usize,
-    pad8: bool,
-) {
+pub(crate) unsafe fn append_bytes(dst: *mut c_void, ptr: *const u8, len: usize, pad8: bool) {
     if len == 0 && !pad8 {
         return;
     }
-    let mut c = F2rCall::new()
-        .with_i([mode])
-        .with_ptrs([dst, ptr.cast_mut().cast()])
-        .with_u([len as u64])
-        .with_b([pad8]);
     let mut eb = SiftErrBuf::zeroed();
-    let st = unsafe { c.e(204, &mut eb) };
+    let st = unsafe { f2e_append_chunk(dst, ptr, len, pad8, &mut eb) };
     unsafe { check_pg_st(st, &eb) };
 }
 
@@ -143,11 +127,12 @@ pub(crate) unsafe fn read_scope_sec_bytes(sec: *const c_void) -> (*mut u8, u64) 
     if sec.is_null() {
         return (ptr::null_mut(), 0);
     }
-    let mut c = F2rCall::new().with_i([0]).with_ptrs([sec.cast_mut()]);
+    let mut data_out = ptr::null_mut();
+    let mut length_out = 0;
     let mut eb = SiftErrBuf::zeroed();
-    let st = unsafe { c.e(206, &mut eb) };
+    let st = unsafe { f2e_scope_copy(sec, &mut data_out, &mut length_out, &mut eb) };
     unsafe { check_pg_st(st, &eb) };
-    (c.p[1].cast(), c.u[0])
+    (data_out.cast(), length_out)
 }
 
 // ---- 1. Compressed-Chunk Filter Pushdown ----
@@ -175,8 +160,8 @@ pub unsafe fn sift_cf_cc_filter_live(
     if st != SiftStatus::Ok {
         unsafe { f2e_granule_raise(st, &eb) };
     }
-    let mut c = F2rCall::new().with_b([handled]).with_u([u64::from(tag)]);
-    unsafe { c.e_void(200) };
+
+    unsafe { f2e_filter_note(tag, handled) };
     handled
 }
 
@@ -314,18 +299,34 @@ pub unsafe extern "C" fn sift_dyn_builder_put_jbv(
     kl: u32,
     v: *const c_void,
 ) {
-    let mut c = F2rCall::new().with_ptrs([v.cast_mut()]);
+    let mut kind_out = 0;
+    let mut integer = 0;
+    let mut boolean = false;
+    let mut data_out = ptr::null_mut();
+    let mut length_out = 0;
+    let mut number_out = 0.0;
     let mut eb = SiftErrBuf::zeroed();
-    let st = unsafe { c.e(202, &mut eb) };
+    let st = unsafe {
+        f2e_json_value(
+            v,
+            &mut kind_out,
+            &mut integer,
+            &mut boolean,
+            &mut data_out,
+            &mut length_out,
+            &mut number_out,
+            &mut eb,
+        )
+    };
     unsafe { check_pg_st(st, &eb) };
-    match c.i[0] {
+    match kind_out {
         1 => unsafe { sift_dyn_builder_put_null(b, ks, kl) },
-        2 => unsafe { sift_dyn_builder_put_bool(b, ks, kl, c.b[0]) },
-        3 => unsafe { sift_dyn_builder_put_str(b, ks, kl, c.p[1].cast(), c.u[0] as u32) },
-        4 => unsafe { sift_dyn_builder_put_i64(b, ks, kl, c.i[1]) },
-        5 => unsafe { sift_dyn_builder_put_f64(b, ks, kl, f64::from_bits(c.u[0])) },
+        2 => unsafe { sift_dyn_builder_put_bool(b, ks, kl, boolean) },
+        3 => unsafe { sift_dyn_builder_put_str(b, ks, kl, data_out.cast(), length_out) },
+        4 => unsafe { sift_dyn_builder_put_i64(b, ks, kl, integer) },
+        5 => unsafe { sift_dyn_builder_put_f64(b, ks, kl, number_out) },
         6 => unsafe {
-            sift_dyn_builder_put_raw_json(b, ks, kl, c.i[1] as c_int, c.p[1].cast(), c.u[0] as u32);
+            sift_dyn_builder_put_raw_json(b, ks, kl, integer as c_int, data_out.cast(), length_out);
         },
         _ => {}
     }
@@ -333,13 +334,14 @@ pub unsafe extern "C" fn sift_dyn_builder_put_jbv(
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_dyn_builder_add_jsonb(b: *mut c_void, jb: *mut c_void) {
-    let mut c = F2rCall::new().with_i([0]).with_ptrs([jb]);
-    unsafe { c.e_void(203) };
+    let mut data_out = ptr::null_mut();
+    let mut length_out = 0;
+    unsafe { f2e_json_bytes(jb, &mut data_out, &mut length_out) };
     let mut eb = SiftErrBuf::zeroed();
     let st_i = unsafe { sift_host_check_interrupts(&mut eb) };
     unsafe { check_pg_st(st_i, &eb) };
     let st = unsafe {
-        sift_rs_dyn_builder_add_jsonb_bytes(handle_rs(b), c.p[1].cast(), c.u[0] as usize, &mut eb)
+        sift_rs_dyn_builder_add_jsonb_bytes(handle_rs(b), data_out.cast(), length_out, &mut eb)
     };
     unsafe { check_pg_st(st, &eb) };
 }
@@ -478,6 +480,49 @@ pub unsafe extern "C" fn sift_alp_put(
             &mut len,
             &mut cap,
         );
-        append_and_free(0, s, ptr, len, cap, true);
+        append_and_free(append_chunk, s, ptr, len, cap, true);
     }
+}
+pub(crate) type AppendFn =
+    unsafe extern "C" fn(*mut c_void, *const u8, usize, *mut SiftErrBuf) -> SiftStatus;
+pub(crate) unsafe extern "C" fn append_chunk(
+    dst: *mut c_void,
+    data: *const u8,
+    len: usize,
+    err: *mut SiftErrBuf,
+) -> SiftStatus {
+    unsafe { f2e_append_chunk(dst, data, len, false, err) }
+}
+unsafe extern "C" {
+    fn f2e_json_bytes(value: *mut c_void, data: *mut *mut c_void, length: *mut usize);
+    fn f2e_json_value(
+        value: *const c_void,
+        kind: *mut i32,
+        integer: *mut i64,
+        boolean: *mut bool,
+        data: *mut *mut c_void,
+        length: *mut u32,
+        number: *mut f64,
+        err: *mut SiftErrBuf,
+    ) -> SiftStatus;
+    fn f2e_filter_note(tag: u8, handled: bool);
+    fn f2e_scope_copy(
+        section: *const c_void,
+        data: *mut *mut c_void,
+        length: *mut u64,
+        err: *mut SiftErrBuf,
+    ) -> SiftStatus;
+    fn f2e_wrap(
+        rs: *mut c_void,
+        drop_cb: unsafe extern "C" fn(*mut c_void),
+        handle: *mut *mut c_void,
+        err: *mut SiftErrBuf,
+    ) -> SiftStatus;
+    fn f2e_append_chunk(
+        dst: *mut c_void,
+        data: *const u8,
+        len: usize,
+        pad: bool,
+        err: *mut SiftErrBuf,
+    ) -> SiftStatus;
 }

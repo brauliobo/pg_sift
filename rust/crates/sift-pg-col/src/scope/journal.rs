@@ -8,10 +8,10 @@ use core::ptr;
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 
+use crate::pg_prim::sift_cpg_rel_oid;
 use crate::{
     host::f2::sift_rs_f2b_journal_merge_two_path, host::f2::sift_rs_f2b_journal_order_start,
 };
-use crate::{pg_prim::CpgCall, pg_prim::cpg_call, pg_prim::sift_cpg_rel_oid};
 
 #[allow(unused_imports)]
 use crate::abi::consts::SIFT_CONN_NO_JOURNAL;
@@ -60,41 +60,6 @@ impl Default for SiftConnKeysC {
         }
     }
 }
-
-pub(super) use crate::scope::journal_helpers::sift_cpg_sj_op;
-
-// Op codes handled by `sift_cpg_sj_op` in `src/host_pg/col_scope_journal.c`.
-const OP_SPECS_INFO: i32 = 1;
-use crate::{common::OP_CATMEMO_BEGIN, common::OP_CATMEMO_VALID};
-const OP_TABLE_OPEN: i32 = 4;
-const OP_TABLE_CLOSE: i32 = 5;
-const OP_INDEX_OPEN: i32 = 6;
-const OP_INDEX_CLOSE: i32 = 7;
-const OP_RESOLVE_HOP: i32 = 8;
-pub(super) const OP_CONN_TAKE: i32 = 9;
-const OP_CONN_VOUCHES: i32 = 10;
-const OP_CONN_CHANGED_BY: i32 = 11;
-pub(super) const OP_CONN_KEYS_FREE: i32 = 12;
-const OP_GROUP_MEMBERS: i32 = 13;
-const OP_GROUPS_FETCH: i32 = 14;
-const OP_TAGS_ADD: i32 = 15;
-const OP_TAGS_MAKE: i32 = 16;
-const OP_TAGS_VIA_ADDED: i32 = 17;
-const OP_START_ENABLE: i32 = 18;
-pub(super) const OP_STALE_OPEN: i32 = 19;
-pub(super) const OP_STALE_CLOSE: i32 = 20;
-pub(super) const OP_DIR_SUMMARY: i32 = 21;
-pub(super) const OP_SCOPE_FLOOR_GET: i32 = 22;
-const OP_TAGATT: i32 = 23;
-const OP_MEMO_HIT: i32 = 24;
-const OP_TOP_XID_VALID: i32 = 25;
-const OP_CACHE_REG: i32 = 26;
-const OP_CACHE_TICK: i32 = 27;
-const OP_STEP_ERR: i32 = 28;
-const OP_IS_BINARY_UPGRADE: i32 = 29;
-pub(super) const OP_CONN_ROWS: i32 = 30;
-pub(super) const OP_REFRESH_PRICE: i32 = 31;
-pub(super) const OP_SCOPE_REFRESH_PCT: i32 = 32;
 
 #[derive(Copy, Clone, Default)]
 struct JournalMemoEntry {
@@ -178,34 +143,22 @@ impl ScopeJournals {
     }
 
     pub(super) fn close(&mut self) -> Result<(), SiftError> {
-        let mut first_err: Option<SiftError> = None;
         while self.n > 0 {
             self.n -= 1;
-            let jidx = self.jidx[self.n];
-            let rel = self.rel[self.n];
-            let mut c = CpgCall::default();
-            c.p[0] = jidx;
-            if let Err(e) = cpg_call(sift_cpg_sj_op, OP_INDEX_CLOSE, &mut c) {
-                first_err.get_or_insert(e);
+            unsafe {
+                crate::pg_prim::sift_cpg_index_close(self.jidx[self.n], 0);
+                crate::pg_prim::sift_cpg_table_close(self.rel[self.n], 0);
             }
-            c.p[0] = rel;
-            if let Err(e) = cpg_call(sift_cpg_sj_op, OP_TABLE_CLOSE, &mut c) {
-                first_err.get_or_insert(e);
-            }
-        }
-        if let Some(e) = first_err {
-            return Err(e);
         }
         Ok(())
     }
-
     fn add(&mut self, rel: *mut c_void, joid: u32, lock: i64) -> Result<(), SiftError> {
         journal_step()?;
-        let mut c = CpgCall::default();
-        c.u[0] = u64::from(joid);
-        c.i[0] = lock;
-        cpg_call(sift_cpg_sj_op, OP_INDEX_OPEN, &mut c)?;
-        self.jidx[self.n] = c.p[0];
+        let mut c_index: *mut c_void = Default::default();
+        crate::guard::host_try(|eb| unsafe {
+            crate::pg_prim::sift_cpg_index_open(joid, lock as i32, &mut c_index, eb)
+        })?;
+        self.jidx[self.n] = c_index;
         self.rel[self.n] = rel;
         self.n += 1;
         Ok(())
@@ -224,26 +177,17 @@ fn journal_step() -> Result<(), SiftError> {
         None
     });
     if let Some(steps) = hit {
-        let mut c = CpgCall::default();
-        c.i[0] = i64::from(steps);
-        cpg_call(sift_cpg_sj_op, OP_STEP_ERR, &mut c)?;
+        crate::guard::host_try(|eb| unsafe { super::host_b2::step_err(i64::from(steps), eb) })?;
     }
     Ok(())
 }
 
-fn catmemo_begin(which: i64) -> Result<u64, SiftError> {
-    let mut c = CpgCall::default();
-    c.i[0] = which;
-    cpg_call(sift_cpg_sj_op, OP_CATMEMO_BEGIN, &mut c)?;
-    Ok(c.u[0])
-}
-
-fn catmemo_valid(which: i64, gen_val: u64) -> Result<bool, SiftError> {
-    let mut c = CpgCall::default();
-    c.i[0] = which;
-    c.u[0] = gen_val;
-    cpg_call(sift_cpg_sj_op, OP_CATMEMO_VALID, &mut c)?;
-    Ok(c.b[0])
+pub(super) fn catmemo_begin(which: i32) -> Result<u64, SiftError> {
+    let mut c_generation: u64 = Default::default();
+    crate::guard::host_try(|eb| unsafe {
+        super::ffi::sift_sc_memo_begin(which, &mut c_generation, eb)
+    })?;
+    Ok(c_generation)
 }
 
 pub(super) fn journals_open(
@@ -253,13 +197,23 @@ pub(super) fn journals_open(
     j_out: &mut ScopeJournals,
 ) -> Result<bool, SiftError> {
     *j_out = ScopeJournals::empty(index, scope);
-    let mut c = CpgCall::default();
-    c.p[0] = index;
-    c.i[0] = i64::from(scope);
-    cpg_call(sift_cpg_sj_op, OP_SPECS_INFO, &mut c)?;
-    let nscopes = c.i[0] as c_int;
-    let njournals = c.i[1] as usize;
-    let fact_oid = c.u[0] as u32;
+    let mut c_count: i64 = Default::default();
+    let mut c_paths: i64 = Default::default();
+    let mut c_fact: u64 = Default::default();
+    crate::guard::host_try(|eb| unsafe {
+        super::host_b2::specs_info(
+            index,
+            i64::from(scope),
+            &mut c_count,
+            &mut c_paths,
+            &mut Default::default(),
+            &mut c_fact,
+            eb,
+        )
+    })?;
+    let nscopes = c_count as c_int;
+    let njournals = c_paths as usize;
+    let fact_oid = c_fact as u32;
     if nscopes == 0 || scope < 0 || scope >= nscopes {
         return Ok(false);
     }
@@ -273,46 +227,61 @@ pub(super) fn journals_open(
             .find(|m| m.index == idx_oid && m.scope == scope && m.gen_val == gen_val)
     });
     if let Some(m) = memo_hit {
-        let mut hc = CpgCall::default();
-        cpg_call(sift_cpg_sj_op, OP_MEMO_HIT, &mut hc)?;
+        super::host_b2::memo_hit();
         j_out.via_btree = m.via_btree;
         j_out.via = m.via;
         j_out.member = m.member;
         for j in 0..m.n {
             journal_step()?;
             j_out.skey[j] = m.skey[j];
-            let mut tc = CpgCall::default();
-            tc.u[0] = u64::from(m.rel[j]);
-            tc.i[0] = ACCESS_SHARE_LOCK as i64;
-            cpg_call(sift_cpg_sj_op, OP_TABLE_OPEN, &mut tc)?;
-            j_out.add(tc.p[0], m.jidx[j], lock)?;
+            let mut tc_relation: *mut c_void = Default::default();
+            crate::guard::host_try(|eb| unsafe {
+                crate::pg_prim::sift_cpg_table_open(
+                    m.rel[j],
+                    ACCESS_SHARE_LOCK,
+                    &mut tc_relation,
+                    eb,
+                )
+            })?;
+            j_out.add(tc_relation, m.jidx[j], lock)?;
         }
         return Ok(true);
     }
-    let mut hc = CpgCall::default();
-    hc.u[0] = u64::from(fact_oid);
-    hc.i[0] = ACCESS_SHARE_LOCK as i64;
-    cpg_call(sift_cpg_sj_op, OP_TABLE_OPEN, &mut hc)?;
-    let heap = hc.p[0];
+    let mut hc_relation: *mut c_void = Default::default();
+    crate::guard::host_try(|eb| unsafe {
+        crate::pg_prim::sift_cpg_table_open(fact_oid, ACCESS_SHARE_LOCK, &mut hc_relation, eb)
+    })?;
+    let heap = hc_relation;
     let loop_res = (|| -> Result<bool, SiftError> {
         for j in 0..njournals {
             journal_step()?;
-            let mut rc = CpgCall::default();
-            rc.p[0] = heap;
-            rc.p[1] = index;
-            rc.i[0] = i64::from(scope);
-            rc.i[1] = j as i64;
-            cpg_call(sift_cpg_sj_op, OP_RESOLVE_HOP, &mut rc)?;
-            let rel = rc.p[2];
-            let btree = rc.u[0] as u32;
-            let joid = rc.u[1] as u32;
-            let a = rc.i[2] as i16;
-            let b = rc.i[3] as i16;
+            let mut rc_relation: *mut c_void = Default::default();
+            let mut rc_btree: u64 = Default::default();
+            let mut rc_journal: u64 = Default::default();
+            let mut rc_member: i64 = Default::default();
+            let mut rc_key: i64 = Default::default();
+            crate::guard::host_try(|eb| unsafe {
+                super::host_b2::resolve_hop(
+                    heap,
+                    index,
+                    i64::from(scope),
+                    j as i64,
+                    &mut rc_relation,
+                    &mut rc_btree,
+                    &mut rc_journal,
+                    &mut rc_member,
+                    &mut rc_key,
+                    eb,
+                )
+            })?;
+            let rel = rc_relation;
+            let btree = rc_btree as u32;
+            let joid = rc_journal as u32;
+            let a = rc_member as i16;
+            let b = rc_key as i16;
             if joid == 0 {
                 if !rel.is_null() {
-                    let mut cc = CpgCall::default();
-                    cc.p[0] = rel;
-                    cpg_call(sift_cpg_sj_op, OP_TABLE_CLOSE, &mut cc)?;
+                    unsafe { crate::pg_prim::sift_cpg_table_close(rel, 0) };
                 }
                 j_out.close()?;
                 return Ok(false);
@@ -327,15 +296,13 @@ pub(super) fn journals_open(
         }
         Ok(true)
     })();
-    let mut cc = CpgCall::default();
-    cc.p[0] = heap;
-    let close_res = cpg_call(sift_cpg_sj_op, OP_TABLE_CLOSE, &mut cc);
+    unsafe { crate::pg_prim::sift_cpg_table_close(heap, 0) };
     let opened = loop_res?;
-    close_res?;
+
     if !opened {
         return Ok(false);
     }
-    if catmemo_valid(0, gen_val)? {
+    if unsafe { super::ffi::sift_sc_memo_valid(0, gen_val) } {
         let mut entry = JournalMemoEntry {
             index: idx_oid,
             scope,
@@ -420,9 +387,8 @@ struct GroupTagsCtx<'a> {
 }
 
 fn groups_memo_usable(g: &GroupTagsCtx<'_>) -> Result<bool, SiftError> {
-    let mut c = CpgCall::default();
-    cpg_call(sift_cpg_sj_op, OP_TOP_XID_VALID, &mut c)?;
-    if c.b[0] || (g.nkeys as usize) > GROUPS_MEMO_KEYS {
+    let c_valid = unsafe { crate::ks_host::sift_ks_top_xid_valid() };
+    if c_valid || (g.nkeys as usize) > GROUPS_MEMO_KEYS {
         return Ok(false);
     }
     if !g.km.is_null() {
@@ -457,9 +423,7 @@ pub unsafe extern "C" fn sift_rs_sj_groups_fill(
         };
         let usable = groups_memo_usable(g)?;
         let cached: Option<Vec<i64>> = if usable {
-            let mut tc = CpgCall::default();
-            cpg_call(sift_cpg_sj_op, OP_CACHE_TICK, &mut tc)?;
-            let tick = tc.u[0];
+            let tick = crate::host::sys::sift_cache_tick();
             SJ.with(|s| {
                 let mut st = s.borrow_mut();
                 for m in &mut st.g_memo {
@@ -481,31 +445,40 @@ pub unsafe extern "C" fn sift_rs_sj_groups_fill(
             None
         };
         if let Some(groups) = cached {
-            let mut hc = CpgCall::default();
-            cpg_call(sift_cpg_sj_op, OP_MEMO_HIT, &mut hc)?;
-            let mut ac = CpgCall::default();
-            ac.p[0] = tags;
-            ac.p[1] = groups.as_ptr().cast_mut().cast();
-            ac.u[0] = groups.len() as u64;
-            cpg_call(sift_cpg_sj_op, OP_TAGS_ADD, &mut ac)?;
+            super::host_b2::memo_hit();
+            crate::guard::host_try(|eb| unsafe {
+                super::host_b2::tags_add(
+                    tags,
+                    groups.as_ptr().cast_mut().cast(),
+                    groups.len() as u64,
+                    eb,
+                )
+            })?;
         } else {
-            let mut fc = CpgCall::default();
-            fc.p[0] = g.j.index;
-            fc.p[1] = g.km;
-            fc.p[2] = g.snap;
-            fc.p[3] = g.keys.cast_mut().cast();
-            fc.i[0] = i64::from(g.j.scope);
-            fc.u[0] = u64::from(g.nkeys);
-            cpg_call(sift_cpg_sj_op, OP_GROUPS_FETCH, &mut fc)?;
-            let now_ptr = fc.p[4].cast::<i64>();
-            let now_n = fc.u[1] as usize;
-            let mut ac = CpgCall::default();
-            ac.p[0] = tags;
-            ac.p[1] = now_ptr.cast();
-            ac.u[0] = now_n as u64;
-            cpg_call(sift_cpg_sj_op, OP_TAGS_ADD, &mut ac)?;
+            let mut fc_groups: *mut i64 = Default::default();
+            let mut fc_ngroups: u32 = Default::default();
+            crate::guard::host_try(|eb| unsafe {
+                super::ffi::sift_sc_groups(
+                    g.j.index,
+                    g.j.scope,
+                    g.km,
+                    g.snap,
+                    g.keys,
+                    g.nkeys,
+                    &mut fc_groups,
+                    &mut fc_ngroups,
+                    eb,
+                )
+            })?;
+            let now_ptr = fc_groups;
+            let now_n = fc_ngroups as usize;
+            crate::guard::host_try(|eb| unsafe {
+                super::host_b2::tags_add(tags, now_ptr.cast(), now_n as u64, eb)
+            })?;
             let ch = unsafe { &*g.changed };
-            if usable && catmemo_valid(1, gen_val)? && now_n + (ch.n as usize) <= GROUPS_MEMO_GROUPS
+            if usable
+                && unsafe { super::ffi::sift_sc_memo_valid(1, gen_val) }
+                && now_n + (ch.n as usize) <= GROUPS_MEMO_GROUPS
             {
                 let need_reg = SJ.with(|s| {
                     let mut st = s.borrow_mut();
@@ -514,8 +487,7 @@ pub unsafe extern "C" fn sift_rs_sj_groups_fill(
                     r
                 });
                 if need_reg {
-                    let mut rc = CpgCall::default();
-                    cpg_call(sift_cpg_sj_op, OP_CACHE_REG, &mut rc)?;
+                    unsafe { super::ffi::sift_sc_register_groups() };
                 }
                 let mut all = Vec::with_capacity(now_n + (ch.n as usize));
                 if now_n > 0 {
@@ -528,14 +500,13 @@ pub unsafe extern "C" fn sift_rs_sj_groups_fill(
                 }
                 all.sort_unstable();
                 all.dedup();
-                let mut tc = CpgCall::default();
-                cpg_call(sift_cpg_sj_op, OP_CACHE_TICK, &mut tc)?;
+                let tc_tick = crate::host::sys::sift_cache_tick();
                 SJ.with(|s| {
                     let mut st = s.borrow_mut();
                     let slot = st.g_slot % GROUPS_MEMO_N;
                     st.g_slot = st.g_slot.wrapping_add(1);
                     st.g_memo[slot] = GroupsMemoEntry {
-                        used: tc.u[0],
+                        used: tc_tick,
                         index: idx_oid,
                         scope: g.j.scope,
                         gen_val,
@@ -551,11 +522,9 @@ pub unsafe extern "C" fn sift_rs_sj_groups_fill(
             }
         }
         let ch = unsafe { &*g.changed };
-        let mut ac = CpgCall::default();
-        ac.p[0] = tags;
-        ac.p[1] = ch.keys.cast();
-        ac.u[0] = u64::from(ch.n);
-        cpg_call(sift_cpg_sj_op, OP_TAGS_ADD, &mut ac)
+        crate::guard::host_try(|eb| unsafe {
+            super::host_b2::tags_add(tags, ch.keys.cast(), u64::from(ch.n), eb)
+        })
     })
 }
 
@@ -588,30 +557,40 @@ pub(super) fn journals_changed(
         g.changed = &k[1];
         let mut tags = ptr::null_mut();
         if !keys.is_null() && j.skey[idx] != 0 {
-            let mut tc = CpgCall::default();
-            tc.i[0] = idx as i64;
-            tc.i[1] = i64::from(j.skey[idx]);
-            tc.p[0] = if idx == 2 {
-                (&g as *const GroupTagsCtx<'_>).cast_mut().cast()
-            } else {
-                keys.cast_mut().cast()
-            };
-            tc.p[1] = km;
-            tc.u[0] = u64::from(nkeys);
-            cpg_call(sift_cpg_sj_op, OP_TAGS_MAKE, &mut tc)?;
-            tags = tc.p[2];
+            let mut tc_tags: *mut c_void = Default::default();
+            crate::guard::host_try(|eb| unsafe {
+                super::host_b2::tags_make(
+                    idx as i64,
+                    i64::from(j.skey[idx]),
+                    if idx == 2 {
+                        (&g as *const GroupTagsCtx<'_>).cast_mut().cast()
+                    } else {
+                        keys.cast_mut().cast()
+                    },
+                    km,
+                    u64::from(nkeys),
+                    &mut tc_tags,
+                    eb,
+                )
+            })?;
+            tags = tc_tags;
         }
-        let mut cc = CpgCall::default();
-        cc.p[0] = j.index;
-        cc.p[1] = j.rel[idx];
-        cc.p[2] = j.jidx[idx];
-        cc.p[3] = unsafe { stamp.add(idx) }.cast_mut().cast();
-        cc.p[4] = snap;
-        cc.p[5] = tags;
-        cc.u[0] = u64::from(cap);
-        cc.u[1] = (&mut k[idx] as *mut SiftConnKeysC) as usize as u64;
-        cpg_call(sift_cpg_sj_op, OP_CONN_CHANGED_BY, &mut cc)?;
-        why = cc.i[0] as c_int;
+        let mut cc_why: i32 = Default::default();
+        crate::guard::host_try(|eb| unsafe {
+            super::ffi::sift_sc_changed_by(
+                j.index,
+                j.rel[idx],
+                j.jidx[idx],
+                stamp.add(idx),
+                snap,
+                cap,
+                tags,
+                &mut k[idx],
+                &mut cc_why,
+                eb,
+            )
+        })?;
+        why = cc_why;
         if idx == 2 {
             via_tags = tags;
         }
@@ -621,21 +600,29 @@ pub(super) fn journals_changed(
         return Ok(why);
     }
     if why == SIFT_CONN_OK {
-        let mut vc = CpgCall::default();
-        vc.p[0] = via_tags;
-        cpg_call(sift_cpg_sj_op, OP_TAGS_VIA_ADDED, &mut vc)?;
-        let via_added = vc.b[0];
-        let mut gm = CpgCall::default();
-        gm.p[0] = j.rel[2];
-        gm.p[1] = snap;
-        gm.p[2] = &k[1] as *const SiftConnKeysC as *mut c_void;
-        gm.u[0] = u64::from(j.via_btree);
-        gm.u[1] = u64::from(cap);
-        gm.i[0] = i64::from(j.via);
-        gm.i[1] = i64::from(j.member);
-        cpg_call(sift_cpg_sj_op, OP_GROUP_MEMBERS, &mut gm)?;
-        let gbuf_m = gm.p[3].cast::<i64>();
-        let gbuf_n = gm.u[2] as u32;
+        let mut vc_added: bool = Default::default();
+        crate::guard::host_try(|eb| unsafe {
+            super::host_b2::tags_via_added(via_tags, &mut vc_added, eb)
+        })?;
+        let via_added = vc_added;
+        let mut gm_members: *mut i64 = Default::default();
+        let mut gm_count: u32 = Default::default();
+        crate::guard::host_try(|eb| unsafe {
+            super::ffi::sift_sc_group_members(
+                j.rel[2],
+                snap,
+                &k[1],
+                j.via_btree,
+                cap,
+                j.via,
+                j.member,
+                &mut gm_members,
+                &mut gm_count,
+                eb,
+            )
+        })?;
+        let gbuf_m = gm_members;
+        let gbuf_n = gm_count;
         let mut overflow = false;
         let mut m_keys: *mut i64 = ptr::null_mut();
         let mut m_kept: *mut bool = ptr::null_mut();
@@ -681,9 +668,9 @@ pub(super) fn journals_changed(
         }
     }
     for item in k.iter_mut().take(j.n) {
-        let mut fc = CpgCall::default();
-        fc.p[0] = (item as *mut SiftConnKeysC).cast();
-        cpg_call(sift_cpg_sj_op, OP_CONN_KEYS_FREE, &mut fc)?;
+        crate::guard::host_try(|eb| unsafe {
+            super::host_b2::conn_keys_free((item as *mut SiftConnKeysC).cast(), eb)
+        })?;
     }
     Ok(why)
 }
@@ -719,11 +706,19 @@ pub unsafe fn sift_rs_scope_two_paths(
     eb: *mut SiftErrBuf,
 ) -> SiftStatus {
     crate::ffi_guard!(eb, {
-        let mut c = CpgCall::default();
-        c.p[0] = index;
-        c.i[0] = -1;
-        cpg_call(sift_cpg_sj_op, OP_SPECS_INFO, &mut c)?;
-        unsafe { *out = c.b[0] };
+        let mut c_joined: bool = Default::default();
+        crate::guard::host_try(|eb| unsafe {
+            super::host_b2::specs_info(
+                index,
+                -1,
+                &mut Default::default(),
+                &mut Default::default(),
+                &mut c_joined,
+                &mut Default::default(),
+                eb,
+            )
+        })?;
+        unsafe { *out = c_joined };
         Ok(())
     })
 }
@@ -815,14 +810,19 @@ pub unsafe fn sift_rs_scope_vouch(
                     if why != SIFT_CONN_OK {
                         break;
                     }
-                    let mut c = CpgCall::default();
-                    c.p[0] = j.index;
-                    c.p[1] = j.rel[i];
-                    c.p[2] = j.jidx[i];
-                    c.p[3] = unsafe { stamp.add(i) }.cast_mut().cast();
-                    c.p[4] = snap;
-                    cpg_call(sift_cpg_sj_op, OP_CONN_VOUCHES, &mut c)?;
-                    why = c.i[0] as c_int;
+                    let mut c_why: i32 = Default::default();
+                    crate::guard::host_try(|eb| unsafe {
+                        super::ffi::sift_sc_vouches(
+                            j.index,
+                            j.rel[i],
+                            j.jidx[i],
+                            stamp.add(i),
+                            snap,
+                            &mut c_why,
+                            eb,
+                        )
+                    })?;
+                    why = c_why;
                 }
             }
             Ok(())
@@ -882,12 +882,11 @@ pub unsafe fn sift_rs_scope_journal_tagatt(
     eb: *mut SiftErrBuf,
 ) -> SiftStatus {
     crate::ffi_guard!(eb, {
-        let mut c = CpgCall::default();
-        c.u[0] = u64::from(owner);
-        c.p[0] = heap;
-        c.p[1] = index;
-        cpg_call(sift_cpg_sj_op, OP_TAGATT, &mut c)?;
-        unsafe { *out_att = c.i[0] as i16 };
+        let mut c_att: i64 = Default::default();
+        crate::guard::host_try(|eb| unsafe {
+            super::host_b2::tagatt(u64::from(owner), heap, index, &mut c_att, eb)
+        })?;
+        unsafe { *out_att = c_att as i16 };
         Ok(())
     })
 }
@@ -902,16 +901,11 @@ pub unsafe fn sift_rs_scope_start(
     eb: *mut SiftErrBuf,
 ) -> SiftStatus {
     crate::ffi_guard!(eb, {
-        let mut bc = CpgCall::default();
-        cpg_call(sift_cpg_sj_op, OP_IS_BINARY_UPGRADE, &mut bc)?;
-        if bc.b[0] {
+        let bc_upgrade = unsafe { crate::ks_host::sift_ks_binary_upgrade() };
+        if bc_upgrade {
             return Ok(());
         }
-        let mut sc = CpgCall::default();
-        sc.p[0] = index;
-        sc.i[0] = -1;
-        cpg_call(sift_cpg_sj_op, OP_SPECS_INFO, &mut sc)?;
-        let nscope = (sc.i[0] as usize).min(SIFT_SCOPE_MAX);
+        let nscope = (super::decl::specs_count(index)? as usize).min(SIFT_SCOPE_MAX);
         let mut js: Vec<ScopeJournals> = (0..nscope)
             .map(|i| ScopeJournals::empty(index, i as c_int))
             .collect();
@@ -943,12 +937,9 @@ pub unsafe fn sift_rs_scope_start(
                 })?;
                 for &idx in &ordered[..nordered as usize] {
                     let (rel, jidx, skey) = all[idx as usize];
-                    let mut ec = CpgCall::default();
-                    ec.p[0] = rel;
-                    ec.p[1] = jidx;
-                    ec.b[0] = read_after;
-                    ec.i[0] = i64::from(skey);
-                    cpg_call(sift_cpg_sj_op, OP_START_ENABLE, &mut ec)?;
+                    crate::guard::host_try(|eb| unsafe {
+                        super::ffi::sift_sc_enable(rel, jidx, read_after, skey, eb)
+                    })?;
                 }
             }
             Ok(())
@@ -974,13 +965,11 @@ pub(super) fn take_journals_loop(
 ) -> Result<c_int, SiftError> {
     let mut why = SIFT_CONN_OK;
     for i in 0..j.n {
-        let mut c = CpgCall::default();
-        c.p[0] = j.rel[i];
-        c.p[1] = j.jidx[i];
-        c.p[2] = snap;
-        c.p[3] = unsafe { stamp.add(i) }.cast();
-        cpg_call(sift_cpg_sj_op, OP_CONN_TAKE, &mut c)?;
-        let jwhy = c.i[0] as c_int;
+        let mut c_why: i32 = Default::default();
+        crate::guard::host_try(|eb| unsafe {
+            super::ffi::sift_sc_take(j.rel[i], j.jidx[i], snap, stamp.add(i), &mut c_why, eb)
+        })?;
+        let jwhy = c_why;
         if jwhy != SIFT_CONN_OK && why == SIFT_CONN_OK {
             why = jwhy;
         }

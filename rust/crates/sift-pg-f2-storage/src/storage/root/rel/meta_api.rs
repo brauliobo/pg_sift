@@ -30,7 +30,7 @@ use crate::f2::storage::abi::base::CRelFileLocator;
 use crate::f2::storage::abi::structs::CSiftPartitionEntry;
 use crate::f2::storage::common::pg_alloc_cur;
 use crate::f2::storage::root::cache::CShmIndexMeta;
-use crate::f2::storage::root::host::F2rCall;
+use crate::f2::storage::root::leaf;
 use sift_host::SiftError;
 
 use crate::f2::consts::SIFT_AM_COL;
@@ -84,8 +84,8 @@ pub unsafe extern "C" fn sift_col_meta_shm(
     rel: *mut c_void,
     m: *const SiftColMetaPageData,
 ) -> CShmIndexMeta {
-    let mut c = F2rCall::new().with_ptrs([rel]);
-    unsafe { c.r_void(26) };
+    let mut c = leaf::RootRelLocator::default();
+    unsafe { leaf::f2r_rel_locator(rel, &mut c) };
     let mr = unsafe { &*m };
     let l0_plus_one = if (mr.state_flags & SIFT_META_FLAG_L0_COUNT) != 0 {
         mr.total_l0 + 1
@@ -96,11 +96,15 @@ pub unsafe extern "C" fn sift_col_meta_shm(
     };
     CShmIndexMeta {
         locator: CRelFileLocator {
-            spc_oid: c.u[0] as u32,
-            db_oid: c.u[1] as u32,
-            rel_number: c.u[2] as u32,
+            spc_oid: c.spc_oid,
+            db_oid: c.db_oid,
+            rel_number: c.rel_number,
         },
-        state_flags: if c.b[0] { SIFT_SHM_SLOT_PRIVATE } else { 0 },
+        state_flags: if c.temporary {
+            SIFT_SHM_SLOT_PRIVATE
+        } else {
+            0
+        },
         manifest_version: mr.manifest_version,
         scope_dir_gen: mr.scope_dir_gen,
         partdir_root_blk: mr.partdir_root_blk,
@@ -124,11 +128,11 @@ pub unsafe extern "C" fn sift_col_meta_shm(
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_col_meta_recheck_version(rel: *mut c_void) -> u64 {
-    let mut c = F2rCall::new().with_i([0]).with_ptrs([rel]);
+    let mut c = 0;
     let mut eb = SiftErrBuf::zeroed();
-    let st = unsafe { c.r(27, &mut eb) };
+    let st = unsafe { leaf::f2r_manifest_version(rel, &mut c, &mut eb) };
     unsafe { check_pg(st, &eb) };
-    c.u[0]
+    c
 }
 
 struct HeardArg {
@@ -311,13 +315,10 @@ pub unsafe extern "C" fn sift_col_meta_note_failure(rel: *mut c_void, err: *cons
         now_ts: 0,
         msg: [0u8; SIFT_COL_MAINT_ERR_LEN],
     };
-    let mut c = F2rCall::new()
-        .with_i([8])
-        .with_ptrs([err.cast_mut(), note.msg.as_mut_ptr().cast()])
-        .with_u([SIFT_COL_MAINT_ERR_LEN as u64]);
-    unsafe { c.r_void(27) };
-    note.errcode = c.u[1] as u32;
-    note.now_ts = c.i[1];
+    let mut c = leaf::RootErrorNote::default();
+    unsafe { leaf::f2r_error_note(err, note.msg.as_mut_ptr(), SIFT_COL_MAINT_ERR_LEN, &mut c) };
+    note.errcode = c.sqlstate;
+    note.now_ts = c.ts;
     unsafe { run_meta_edit(rel, edit_fail_cb, (&raw const note).cast(), true, false) };
 }
 
@@ -531,11 +532,11 @@ unsafe fn prepare_build_arg(
     schema_hash: u32,
     state_flags: u32,
 ) -> BuildPagesArg {
-    let mut c = F2rCall::new().with_i([6, i64::from(am)]);
+    let mut c = leaf::RootNewFormat::default();
     let mut eb = SiftErrBuf::zeroed();
-    let st = unsafe { c.r(27, &mut eb) };
+    let st = unsafe { leaf::f2r_new_format(am, &mut c, &mut eb) };
     unsafe { check_pg(st, &eb) };
-    let blcksz = c.u[1] as i32;
+    let blcksz = c.block_size as i32;
     if (am == SIFT_AM_COL || am == SIFT_AM_TABLE) && blcksz != 8192 {
         crate::f2::manifest::pg_io::pg_call_res(ptr::null_mut(), || -> Result<(), SiftError> {
             Err(SiftError::HostSqlState {
@@ -551,8 +552,8 @@ unsafe fn prepare_build_arg(
         compat_flags,
         schema_hash,
         state_flags,
-        minor: c.u[0] as u16,
-        tail_backed: c.b[0],
+        minor: c.minor,
+        tail_backed: c.modern,
     }
 }
 
@@ -583,16 +584,18 @@ pub unsafe extern "C" fn sift_col_meta_init_fork(
     state_flags: u32,
 ) {
     let a = unsafe { prepare_build_arg(am, compat_flags, schema_hash, state_flags) };
-    let mut c = F2rCall::new()
-        .with_i([5])
-        .with_ptrs([
-            rel,
-            build_pages_cb as *mut c_void,
-            (&raw const a).cast_mut().cast(),
-        ])
-        .with_b([true, true]);
     let mut eb = SiftErrBuf::zeroed();
-    let st = unsafe { c.r(27, &mut eb) };
+    let st = unsafe {
+        leaf::f2r_write_pages(
+            rel,
+            core::ptr::null_mut(),
+            0,
+            true,
+            build_pages_cb,
+            (&raw const a).cast(),
+            &mut eb,
+        )
+    };
     unsafe { check_pg(st, &eb) };
 }
 
@@ -607,15 +610,17 @@ pub unsafe extern "C" fn sift_col_meta_init_smgr(
     state_flags: u32,
 ) {
     let a = unsafe { prepare_build_arg(am, compat_flags, schema_hash, state_flags) };
-    let mut c = F2rCall::new();
-    c.i[0] = 5;
-    c.p[0] = srel;
-    c.i[1] = i64::from(fork);
-    c.b[0] = use_wal;
-    c.b[1] = false;
-    c.p[1] = build_pages_cb as *mut c_void;
-    c.p[2] = (&raw const a).cast_mut().cast();
     let mut eb = SiftErrBuf::zeroed();
-    let st = unsafe { c.r(27, &mut eb) };
+    let st = unsafe {
+        leaf::f2r_write_pages(
+            core::ptr::null_mut(),
+            srel,
+            fork,
+            use_wal,
+            build_pages_cb,
+            (&raw const a).cast(),
+            &mut eb,
+        )
+    };
     unsafe { check_pg(st, &eb) };
 }

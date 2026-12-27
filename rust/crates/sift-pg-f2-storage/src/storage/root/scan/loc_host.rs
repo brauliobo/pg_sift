@@ -1,5 +1,4 @@
 //! Rust-owned slab-range check and point-locate retry/range loop
-//! (replaces `op 114` and `op 115` in `f2_root_pg_dml_maint.c`).
 
 use core::ffi::{c_int, c_void};
 use core::mem::zeroed;
@@ -16,7 +15,7 @@ use crate::f2::storage::abi::structs::{CSiftF2PartPin, CSiftPartitionEntry};
 use crate::f2::storage::common::pg_mcxt_reset;
 use crate::f2::storage::l0::delvec::CChainStamp;
 use crate::f2::storage::root::cache::CSiftPlanSnapshot;
-use crate::f2::storage::root::host::F2rCall;
+
 use crate::f2::storage::root::scan::locate::CSiftF2Loc;
 use crate::f2::storage::root::scan::locate_ops::sift_f2s3_loc_indexed_probe_rs;
 use crate::f2::storage::root::scan::scan_prims::{
@@ -52,10 +51,13 @@ pub(super) unsafe fn loc_slab_check_rs(
             let lh = if (e.flags & SIFT_PARTENTRY_TAIL_BACKED) == 0 {
                 e.l0_slab_blk
             } else {
-                let mut ac = F2rCall::new().with_ptrs([rel]).with_u([e.part_id]);
-                ac.e_res(114)?;
-                let in_rec = ac.b[1];
-                let ap = ac.u[2];
+                let mut recovery_out = false;
+                let mut ap = 0;
+                host_try(|eb| {
+                    f2e_loc_appends(rel, e.part_id as u32, &mut recovery_out, &mut ap, eb)
+                })?;
+                let in_rec = recovery_out;
+
                 if !*l0_known_inout || in_rec || *appends_inout != ap {
                     let mut tv = crate::f2::manifest::common::CSiftPartTailView::none(true);
                     crate::f2::manifest::mf_rt_tail::part_tail_read_captured_inner(
@@ -91,9 +93,19 @@ pub(super) unsafe fn loc_slab_check_rs(
                 need_bounds = true;
             }
             if need_bounds {
-                let mut ec = F2rCall::new().with_i([0]).with_ptrs([store.cast_mut()]);
-                ec.e_res(80)?;
-                let spec = ec.p[1];
+                let mut spec = ptr::null_mut();
+                let mut snapshot_out = ptr::null_mut();
+                let mut recovery_out = false;
+                host_try(|eb| {
+                    f2e_slab_info(
+                        store.cast_mut(),
+                        &mut spec,
+                        &mut snapshot_out,
+                        &mut recovery_out,
+                        eb,
+                    )
+                })?;
+
                 let (mut tmin, mut tmax) = (0u64, 0u64);
                 host_try(|eb| {
                     crate::f2::storage::l0::ops::slab::sift_r3_l0_slab_tid_bounds(
@@ -156,8 +168,8 @@ impl Drop for LocOuterGuard {
                 ptr::write_bytes(self.loc, 0, 1);
             }
             pg_mcxt_reset(self.pins);
-            let mut uc = F2rCall::new().with_ptrs([self.rel]).with_b([self.guarded]);
-            uc.e_void(63);
+
+            f2e_unguard(self.rel, self.guarded);
         }
     }
 }
@@ -226,15 +238,19 @@ pub(super) unsafe fn loc_cb_inner(
                     let ok = if a.accept.is_null() {
                         true
                     } else {
-                        let mut ac = F2rCall::new();
-                        ac.i[0] = 2;
-                        ac.p[0] = gb;
-                        ac.p[1] = entry.cast_mut().cast();
-                        ac.i[1] = i64::from(r);
-                        ac.p[2] = a.arg;
-                        ac.p[3] = a.accept.cast_mut();
-                        ac.e_res(111)?;
-                        ac.b[0]
+                        let mut accepted_out = false;
+                        host_try(|eb| {
+                            f2e_loc_accept(
+                                gb,
+                                entry.cast_mut().cast(),
+                                r,
+                                a.arg,
+                                a.accept.cast_mut(),
+                                &mut accepted_out,
+                                eb,
+                            )
+                        })?;
+                        accepted_out
                     };
                     if ok {
                         row = r;
@@ -282,10 +298,11 @@ pub(super) unsafe fn loc_point_rs(
     unsafe {
         run_ffi(err, || {
             *loc = zeroed();
-            let mut ic = F2rCall::new().with_i([0]).with_ptrs([rel]);
-            ic.e_res(115)?;
-            let guarded = ic.b[0];
-            let is_index = ic.b[1];
+            let mut guarded = false;
+            let mut is_index = false;
+            host_try(|eb| f2e_loc_begin(rel, &mut guarded, &mut is_index, eb))?;
+
+            let is_index = is_index;
             let gcache_get_fn = crate::host::sift_f2_gcache_get as *const c_void;
             let loc_cb_fn = loc_cb_sentinel as *const c_void;
             let mut loc_arg = LocCbArg {
@@ -310,15 +327,16 @@ pub(super) unsafe fn loc_point_rs(
             struct_read_push_inner(rel, &mut rd, false)?;
             let sr = LocStructGuard(rd, true);
 
-            let mut vc = F2rCall::new().with_i([1]).with_ptrs([rel, pins]);
-            vc.e_res(115)?;
-            let mut v: *const CSiftPlanSnapshot = vc.p[2].cast();
+            let mut plan_out = ptr::null_mut();
+            host_try(|eb| f2e_loc_plan(rel, pins, false, &mut plan_out, eb))?;
+            let mut v: *const CSiftPlanSnapshot = plan_out.cast();
             let mut cv = (*v).manifest_version;
             let mut found = false;
 
             if !packed.is_null() {
-                let mut pc = F2rCall::new().with_i([2]).with_ptrs([packed]).with_u([cv]);
-                pc.e_void(115);
+                let mut hit_out = ptr::null_mut();
+                let mut arg_out = ptr::null_mut();
+                f2e_loc_packed(packed, cv, &mut hit_out, &mut arg_out);
                 let mut taken = false;
                 host_try(|eb| {
                     sift_f2s3_loc_indexed_probe_rs(
@@ -330,8 +348,8 @@ pub(super) unsafe fn loc_point_rs(
                         ptr::null(),
                         ptr::null(),
                         ptr::null_mut(),
-                        pc.p[1],
-                        pc.p[2],
+                        hit_out,
+                        arg_out,
                         false,
                         false,
                         loc,
@@ -339,25 +357,21 @@ pub(super) unsafe fn loc_point_rs(
                         eb,
                     )
                 })?;
-                let mut pf = F2rCall::new().with_i([3]).with_ptrs([packed]);
-                pf.e_void(115);
-                found = taken && pf.b[0];
+                let mut found_out = false;
+                f2e_loc_found(packed, &mut found_out);
+                found = taken && found_out;
             }
 
             if !found {
                 for att in 0..2u32 {
                     found = false;
                     if att != 0 {
-                        let mut rc = F2rCall::new()
-                            .with_i([1])
-                            .with_ptrs([rel, pins])
-                            .with_b([true]);
-                        rc.e_res(115)?;
-                        v = rc.p[2].cast();
+                        let mut plan_out = ptr::null_mut();
+                        host_try(|eb| f2e_loc_plan(rel, pins, true, &mut plan_out, eb))?;
+                        v = plan_out.cast();
                     }
                     if !range.is_null() {
-                        let mut rc = F2rCall::new().with_i([4]);
-                        rc.e_void(115);
+                        f2e_loc_candidates();
                         let mut end_i: c_int = 0;
                         let first_i = crate::f2::storage::part::prune::sift_f2_key_partitions(
                             (*v).partitions.cast(),
@@ -477,22 +491,25 @@ pub(super) unsafe fn loc_point_rs(
                         })?;
                     }
 
-                    // Remap + check + gates via thin op 115 sub 9, version validation in Rust
-                    let mut post = F2rCall::new();
-                    post.i[0] = 9;
-                    post.p[0] = rel;
-                    post.p[1] = v.cast_mut().cast();
-                    post.p[2] = (&raw const sr.0).cast_mut().cast();
-                    post.p[3] = loc.cast();
-                    post.p[4] = remap.cast_mut();
-                    post.p[5] = check.cast_mut();
-                    post.p[6] = arg;
-                    post.u[0] = tid;
-                    post.i[1] = i64::from(att);
-                    post.b[0] = found;
-                    post.b[1] = published;
-                    post.e_res(115)?;
-                    found = post.b[0];
+                    let mut result_out = false;
+                    host_try(|eb| {
+                        f2e_loc_finish(
+                            rel,
+                            v.cast_mut().cast(),
+                            (&raw const sr.0).cast_mut().cast(),
+                            loc.cast(),
+                            remap.cast_mut(),
+                            check.cast_mut(),
+                            arg,
+                            tid,
+                            att as i32,
+                            found,
+                            published,
+                            &mut result_out,
+                            eb,
+                        )
+                    })?;
+                    found = result_out;
                     cv = (*v).manifest_version;
                     let mut ok = if published {
                         found
@@ -543,3 +560,61 @@ pub(super) unsafe fn loc_point_rs(
         })
     }
 }
+
+unsafe extern "C" {
+    fn f2e_loc_finish(
+        rel: *mut c_void,
+        plan: *mut c_void,
+        read: *mut c_void,
+        loc: *mut c_void,
+        remap: *mut c_void,
+        check: *mut c_void,
+        arg: *mut c_void,
+        tid: u64,
+        attempt: i32,
+        found: bool,
+        published: bool,
+        result: *mut bool,
+        err: *mut SiftErrBuf,
+    ) -> SiftStatus;
+    fn f2e_loc_candidates();
+    fn f2e_loc_plan(
+        rel: *mut c_void,
+        pins: *mut c_void,
+        retry: bool,
+        plan: *mut *mut c_void,
+        err: *mut SiftErrBuf,
+    ) -> SiftStatus;
+    fn f2e_loc_found(packed: *mut c_void, found: *mut bool);
+    fn f2e_loc_packed(
+        packed: *mut c_void,
+        version: u64,
+        hit: *mut *mut c_void,
+        arg: *mut *mut c_void,
+    );
+    fn f2e_loc_begin(
+        rel: *mut c_void,
+        guarded: *mut bool,
+        is_index: *mut bool,
+        err: *mut SiftErrBuf,
+    ) -> SiftStatus;
+    fn f2e_loc_accept(
+        buffer: *mut c_void,
+        entry: *mut c_void,
+        row: i32,
+        arg: *mut c_void,
+        accept: *mut c_void,
+        accepted: *mut bool,
+        err: *mut SiftErrBuf,
+    ) -> SiftStatus;
+    fn f2e_loc_appends(
+        rel: *mut c_void,
+        part_id: u32,
+        recovery: *mut bool,
+        appends: *mut u64,
+        err: *mut SiftErrBuf,
+    ) -> SiftStatus;
+}
+
+use super::slab_host::f2e_slab_info;
+use crate::f2::storage::root::maint::sql_ffi::f2e_unguard;

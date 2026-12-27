@@ -18,7 +18,6 @@ use crate::f2::manifest::mf_rt_read::find_key_ver_inner;
 use crate::f2::storage::abi::base::pg_free;
 use crate::f2::storage::abi::structs::{CSiftPartDesc, CSiftPartitionEntry};
 use crate::f2::storage::common::pg_alloc_cur;
-use crate::f2::storage::root::host::F2rCall;
 use crate::guard::{host_try, run_ffi};
 
 struct SourceGuard {
@@ -75,11 +74,7 @@ impl Drop for RelistGuard {
             if !self.batch.is_null() {
                 unsafe { sift_manifest_batch_end(self.batch) };
             }
-            let mut c = F2rCall::new()
-                .with_i([1])
-                .with_ptrs([self.rel])
-                .with_b([self.epoch]);
-            unsafe { c.jt_void(102) };
+            unsafe { sift_tail_relist_end(self.rel, self.epoch) };
         }
     }
 }
@@ -164,13 +159,13 @@ pub unsafe fn sift_f2s3_tail_mf_relist_try(
     unsafe {
         run_ffi(err, || {
             *committed_out = false;
-            let mut bc = F2rCall::new().with_i([0]).with_ptrs([rel]);
-            bc.jt_res(102)?;
-            let key_sig = bc.u[0] as u32;
+            let mut key_sig = 0;
+            let mut epoch = false;
+            host_try(|eb| sift_tail_relist_begin(rel, &mut epoch, &mut key_sig, eb))?;
             let mut guard = RelistGuard {
                 rel,
                 batch: ptr::null_mut(),
-                epoch: bc.b[0],
+                epoch,
                 active: true,
             };
             let (cur_ver, now) = find_key_ver_inner(rel, Some(&(*e).key_lo), true)?;
@@ -249,4 +244,14 @@ pub unsafe fn tail_dv_copy_rs(
             Ok(())
         })
     }
+}
+
+unsafe extern "C" {
+    fn sift_tail_relist_begin(
+        rel: *mut c_void,
+        epoch: *mut bool,
+        key_sig: *mut u32,
+        err: *mut SiftErrBuf,
+    ) -> SiftStatus;
+    fn sift_tail_relist_end(rel: *mut c_void, epoch: bool);
 }

@@ -23,10 +23,11 @@ use super::prims::{
     SIFT_KJ_CHG, SIFT_KJ_DOM_ENTITY, SIFT_KJ_DOM_MAPPING, SIFT_KJ_DOM_UNKEYED, SIFT_KJ_FL_AFTER,
     SIFT_KJ_FL_BEFORE, SIFT_KJ_FL_COMPLETE, SIFT_KJ_INS, SIFT_KJ_MAP, SIFT_KJ_MAP_COV,
     SIFT_KJ_MULTI_SPEC, SIFT_KJ_OP_DELETE, SIFT_KJ_OP_INSERT, SIFT_KJ_OP_UPDATE, journal_attr_bit,
-    kj_make_kind, sift_f2s3_jrnl_added_extract_try, sift_f2s3_jrnl_catmemo_try,
-    sift_f2s3_jrnl_changed_attrs_try, sift_f2s3_jrnl_discover_specs_try,
-    sift_f2s3_jrnl_ended_keys_try, sift_f2s3_jrnl_heap_fetch_map_try, sift_f2s3_jrnl_rel_meta_try,
-    sift_f2s3_jrnl_tuple_map_hash_try, sift_f2s3_jrnl_visit,
+    kj_make_kind, sift_f2s3_jrnl_added_extract, sift_f2s3_jrnl_changed_attrs_try,
+    sift_f2s3_jrnl_discover_specs_try, sift_f2s3_jrnl_ended_keys_try,
+    sift_f2s3_jrnl_heap_fetch_map_try, sift_f2s3_jrnl_rel_meta_try,
+    sift_f2s3_jrnl_tuple_map_hash_try, sift_f2s3_jrnl_visit, sift_jrnl_memo_begin,
+    sift_jrnl_memo_valid,
 };
 use super::{hold_edit_impl, journal_on_impl, unaffected_impl, walk_edits_rust};
 
@@ -65,9 +66,8 @@ unsafe fn map_specs(heap: *mut c_void, index_oid: u32) -> Result<MapSpecSet, Sif
     unsafe { sift_f2s3_jrnl_visit(17, 1) };
     let mut eb = SiftErrBuf::zeroed();
     let mut gen_val = 0u64;
-    let mut ok = false;
     check_eb(
-        unsafe { sift_f2s3_jrnl_catmemo_try(1, false, 0, &mut gen_val, &mut ok, &mut eb) },
+        unsafe { sift_jrnl_memo_begin(true, &mut gen_val, &mut eb) },
         &eb,
     )?;
     let mut meta = CJrnlRelMeta::default();
@@ -117,12 +117,7 @@ unsafe fn map_specs(heap: *mut c_void, index_oid: u32) -> Result<MapSpecSet, Sif
         set.add(lk[i], k0[i], k1[i], sig[i]);
     }
 
-    let mut valid = false;
-    let st =
-        unsafe { sift_f2s3_jrnl_catmemo_try(1, true, gen_val, &mut gen_val, &mut valid, &mut eb) };
-    if st != SiftStatus::Ok {
-        return Err(err_from_buf(st, &eb));
-    }
+    let valid = unsafe { sift_jrnl_memo_valid(true, gen_val) };
     if valid {
         MAP_SPEC_MEMO.with(|m| m.borrow_mut().put(heap_oid, index_oid, gen_val, set));
     }
@@ -213,10 +208,6 @@ pub(crate) unsafe fn journal_ended_inner(
         let mut attrs = u64::MAX;
         if !replacement.is_null() {
             sift_f2s3_jrnl_visit(2, 1);
-            // Read `heap->rd_att` via `ended_keys`? Better: pass heap via a quick attr check!
-            // Wait: `sift_f2s3_jrnl_changed_attrs_try` takes `TupleDesc`, let's fetch `changed_attrs` cleanly via `sift_f2s3_jrnl_ended_keys_try` or `heap`!
-            // Let's call `sift_f2s3_jrnl_changed_attrs_try` with `heap`? No, check signature: it expects `TupleDesc`!
-            // We'll fix `sift_f2s3_jrnl_changed_attrs_try` to take `Relation heap` when `desc` is heap!
             let st = sift_f2s3_jrnl_changed_attrs_try(heap, old, replacement, &mut attrs, &mut ceb);
             if st != SiftStatus::Ok {
                 return Err(err_from_buf(st, &ceb));
@@ -349,7 +340,7 @@ pub unsafe extern "C" fn sift_f2_journal_added(
                 let mut has_key = false;
                 let mut k = 0i64;
                 let mut tid = 0u64;
-                let st = sift_f2s3_jrnl_added_extract_try(
+                sift_f2s3_jrnl_added_extract(
                     heap,
                     index,
                     values,
@@ -359,11 +350,7 @@ pub unsafe extern "C" fn sift_f2_journal_added(
                     &mut has_key,
                     &mut k,
                     &mut tid,
-                    &mut ceb,
                 );
-                if st != SiftStatus::Ok {
-                    return Err(err_from_buf(st, &ceb));
-                }
                 let set = map_specs(heap, index_oid)?;
                 let mut tag = 0u32;
                 let mut spec64 = 0u64;

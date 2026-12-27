@@ -11,7 +11,7 @@ use crate::am::relation_access::{
     sift_cpg_index_close, sift_cpg_rel_oid,
 };
 use crate::am::tramps::{sift_col_is_index, sift_col_options_row_key};
-use crate::pg_prim::CpgCall;
+
 use crate::scope::decl::{
     SiftScopeLegC, sift_rs_scope_legs_find, sift_rs_scope_path_index, sift_rs_scope_resolve,
     sift_rs_scope_stamp_key, sift_rs_scope_stamp_key_of,
@@ -320,23 +320,25 @@ pub unsafe fn scope_users_vec(
         Ok(v) => v,
         Err(s) => return Err(s),
     };
-    let mut sac = CpgCall::default();
-    sac.i[0] = 9;
-    let _ = unsafe { crate::scope::declaration::sc_op(7, &mut sac, eb) };
-    let scope_am = sac.u[1];
-    let mut gc = CpgCall::default();
-    gc.i[0] = 7;
-    gc.u[0] = u64::from(index);
-    gc.b[0] = true;
-    let _ = unsafe { crate::scope::declaration::sc_op(7, &mut gc, eb) };
-    let idx_rel = gc.u[1];
+    let mut scope_am = 0;
+    let mut idx_rel = 0;
+    let st = unsafe { super::ffi::sift_sc_am(&mut scope_am, eb) };
+    if st != SiftStatus::Ok {
+        return Err(st);
+    }
+    let st = unsafe { super::ffi::sift_sc_index_heap(index, true, &mut idx_rel, eb) };
+    if st != SiftStatus::Ok {
+        return Err(st);
+    }
     let mut users = std::vec::Vec::new();
     for i in 0..n {
         let oid = unsafe { *arr.add(i) };
-        let mut qk = CpgCall::default();
-        qk.u[0] = u64::from(oid);
-        unsafe { crate::ks_host::sift_cm_ks_q_pub(11, &mut qk) };
-        if !qk.b[0] || qk.i[0] as u8 != b'i' {
+        let mut qk = crate::ks_host::KsRelation::default();
+        let st = unsafe { crate::ks_host::sift_ks_relation(oid, &mut qk, eb) };
+        if st != SiftStatus::Ok {
+            return Err(st);
+        }
+        if !qk.found || qk.kind != b'i' {
             continue;
         }
         let mut user = ptr::null_mut();
@@ -351,13 +353,11 @@ pub unsafe fn scope_users_vec(
         }
         let uinfo = unsafe { cm_rel_info(user) };
         let ok = unsafe { sift_col_is_index(user) }
-            || (u64::from(uinfo.am) == scope_am && u64::from(uinfo.heap_oid) != idx_rel);
+            || (uinfo.am == scope_am && uinfo.heap_oid != idx_rel);
         if ok {
-            let mut spc = CpgCall::default();
-            spc.p[0] = user;
-            spc.i[0] = -1;
-            if unsafe { crate::scope::declaration::sc_op(1, &mut spc, eb) } == SiftStatus::Ok
-                && !spc.p[2].is_null()
+            let mut present = false;
+            if unsafe { super::ffi::sift_sc_has_specs(user, &mut present, eb) } == SiftStatus::Ok
+                && present
             {
                 users.push(oid);
             }

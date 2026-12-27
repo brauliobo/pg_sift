@@ -6,6 +6,7 @@ pub mod locate_ops;
 mod morsel_host;
 pub mod par;
 pub mod par_host;
+mod parallel_ffi;
 mod pin_prims;
 pub mod pin_slot;
 pub mod pin_win;

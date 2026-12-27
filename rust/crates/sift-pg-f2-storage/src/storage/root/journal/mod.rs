@@ -26,13 +26,13 @@ use crate::f2::storage::common::err_from_buf;
 use self::identity::resolve_identity;
 use self::prims::{
     CJrnlColRelCache, CJrnlRelMeta, CJrnlXactInfo, SIFT_JID_OK, SIFT_KJ_HDR_EMPTY, SIFT_KJ_SLOTS,
-    age_horizon_from, kj_hdr_key_att, sift_f2s3_jrnl_catmemo_try, sift_f2s3_jrnl_col_rel_get_try,
-    sift_f2s3_jrnl_col_rel_set_try, sift_f2s3_jrnl_hear_check_try,
-    sift_f2s3_jrnl_index_open_close_try, sift_f2s3_jrnl_lock_page_try,
-    sift_f2s3_jrnl_raise_trim_try, sift_f2s3_jrnl_rel_meta_try, sift_f2s3_jrnl_store_page_try,
-    sift_f2s3_jrnl_test_add, sift_f2s3_jrnl_unlock_buf, sift_f2s3_jrnl_visit,
-    sift_f2s3_jrnl_xact_hook_try, sift_f2s3_jrnl_xid_info_try, sift_f2s3_jrnl_xid_status_try,
-    xid_is_normal, xid_precedes,
+    age_horizon_from, kj_hdr_key_att, sift_f2s3_jrnl_col_rel_get_try,
+    sift_f2s3_jrnl_hear_check_try, sift_f2s3_jrnl_lock_page_try, sift_f2s3_jrnl_raise_trim_try,
+    sift_f2s3_jrnl_rel_meta_try, sift_f2s3_jrnl_store_page_try, sift_f2s3_jrnl_test_add,
+    sift_f2s3_jrnl_unlock_buf, sift_f2s3_jrnl_visit, sift_f2s3_jrnl_xact_hook_try,
+    sift_f2s3_jrnl_xid_info_try, sift_f2s3_jrnl_xid_status_try, sift_jrnl_index_close,
+    sift_jrnl_index_open, sift_jrnl_memo_begin, sift_jrnl_memo_valid, sift_jrnl_reset_hint,
+    sift_jrnl_set_full_mask, xid_is_normal, xid_precedes,
 };
 
 const KJ_HOLD_MAX: usize = 65_536;
@@ -258,8 +258,7 @@ pub(crate) unsafe fn track_state(
 ) -> Result<(bool, [bool; 2], [u32; 2]), SiftError> {
     let mut eb = SiftErrBuf::zeroed();
     let mut gen_val = 0u64;
-    let mut dummy = false;
-    let st = unsafe { sift_f2s3_jrnl_catmemo_try(0, false, 0, &mut gen_val, &mut dummy, &mut eb) };
+    let st = unsafe { sift_jrnl_memo_begin(false, &mut gen_val, &mut eb) };
     if st != SiftStatus::Ok {
         return Err(err_from_buf(st, &eb));
     }
@@ -323,12 +322,7 @@ pub(crate) unsafe fn track_state(
             return Err(err_from_buf(st, &eb));
         }
     }
-    let mut valid = false;
-    let st =
-        unsafe { sift_f2s3_jrnl_catmemo_try(0, true, gen_val, &mut gen_val, &mut valid, &mut eb) };
-    if st != SiftStatus::Ok {
-        return Err(err_from_buf(st, &eb));
-    }
+    let valid = unsafe { sift_jrnl_memo_valid(false, gen_val) };
     if valid {
         let entry = JournalTrackEntry {
             heap: hm.relid,
@@ -389,7 +383,7 @@ pub(crate) unsafe fn append_run(
         return Err(err_from_buf(st, &eb));
     }
     let mut full_mask = if rc.hint_lineage != h.lineage {
-        let st = unsafe { sift_f2s3_jrnl_col_rel_set_try(index, 2, h.lineage, 0, 0, &mut eb) };
+        let st = unsafe { sift_jrnl_reset_hint(index, h.lineage, &mut eb) };
         if st != SiftStatus::Ok {
             return Err(err_from_buf(st, &eb));
         }
@@ -407,7 +401,7 @@ pub(crate) unsafe fn append_run(
     };
     let res = app.run(&mut j, start_slot, run);
     let probes = app.probes;
-    let st = unsafe { sift_f2s3_jrnl_col_rel_set_try(index, 3, 0, 0, full_mask, &mut eb) };
+    let st = unsafe { sift_jrnl_set_full_mask(index, full_mask, &mut eb) };
     if st != SiftStatus::Ok {
         return Err(err_from_buf(st, &eb));
     }
@@ -445,9 +439,7 @@ pub(crate) unsafe fn flush_held_impl() -> Result<(), SiftError> {
                 j += 1;
             }
             let mut rel = ptr::null_mut();
-            let st = unsafe {
-                sift_f2s3_jrnl_index_open_close_try(idx_oid, &mut rel, false, false, &mut eb)
-            };
+            let st = unsafe { sift_jrnl_index_open(idx_oid, &mut rel, &mut eb) };
             if st != SiftStatus::Ok {
                 return Err(err_from_buf(st, &eb));
             }
@@ -483,9 +475,7 @@ pub(crate) unsafe fn flush_held_impl() -> Result<(), SiftError> {
                     Ok(())
                 })();
                 let ok_queue = ires.is_ok();
-                let cst = unsafe {
-                    sift_f2s3_jrnl_index_open_close_try(idx_oid, &mut rel, true, ok_queue, &mut eb)
-                };
+                let cst = unsafe { sift_jrnl_index_close(rel, ok_queue, &mut eb) };
                 ires?;
                 if cst != SiftStatus::Ok {
                     return Err(err_from_buf(cst, &eb));

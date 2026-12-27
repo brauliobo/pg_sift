@@ -42,7 +42,7 @@ pub(super) unsafe fn journal_on_impl(index: *mut c_void) -> Result<bool, SiftErr
             Some(h) => (h.lineage, kj_hdr_key_att(h.flags)),
             None => (0, 0),
         };
-        let st = unsafe { sift_f2s3_jrnl_col_rel_set_try(index, 0, lin, att, 0, &mut eb) };
+        let st = unsafe { sift_jrnl_cache_key(index, lin, att, &mut eb) };
         if st != SiftStatus::Ok {
             return Err(err_from_buf(st, &eb));
         }
@@ -616,7 +616,7 @@ pub(crate) unsafe fn make_journal_impl(
             return Err(err_from_buf(st, &eb));
         }
     }
-    let st = unsafe { sift_f2s3_jrnl_col_rel_set_try(index, 1, 0, 0, 0, &mut eb) };
+    let st = unsafe { sift_jrnl_forget_key(index, &mut eb) };
     if st != SiftStatus::Ok {
         return Err(err_from_buf(st, &eb));
     }
@@ -737,7 +737,7 @@ pub unsafe extern "C" fn sift_f2_journal_trim(index: *mut c_void) -> bool {
                 if all_empty {
                     sift_f2s3_jrnl_visit(10, 1);
                     let mut got = false;
-                    let st = sift_f2s3_jrnl_lock_rel_try(index, false, &mut got, &mut ceb);
+                    let st = sift_jrnl_lock(index, &mut got, &mut ceb);
                     if st != SiftStatus::Ok {
                         return Err(err_from_buf(st, &ceb));
                     }
@@ -760,12 +760,12 @@ pub unsafe extern "C" fn sift_f2_journal_trim(index: *mut c_void) -> bool {
                             }
                             Ok(false)
                         })();
-                        let _ = sift_f2s3_jrnl_lock_rel_try(index, true, &mut got, &mut ceb);
+                        sift_jrnl_unlock(index);
                         changed |= rres?;
                     }
                 }
                 if changed {
-                    let st = sift_f2s3_jrnl_col_rel_set_try(index, 3, 0, 0, 0, &mut ceb);
+                    let st = sift_jrnl_set_full_mask(index, 0, &mut ceb);
                     if st != SiftStatus::Ok {
                         return Err(err_from_buf(st, &ceb));
                     }

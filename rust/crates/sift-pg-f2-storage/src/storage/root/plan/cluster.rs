@@ -10,6 +10,7 @@ use sift_abi::{SiftErrBuf, SiftStatus};
 use crate::f2::storage::abi::base::CVariantExcSummary;
 use crate::f2::storage::abi::structs::CSiftPartDesc;
 use crate::f2::storage::common::err_from_buf;
+use crate::f2::storage::root::leaf;
 use crate::f2::storage::root::tail::prims::SIFT_PART_EXT_REMOTE;
 use crate::guard::{opt_slice, run_ffi};
 
@@ -28,8 +29,8 @@ struct ClustPart {
 }
 
 use super::prims::{
-    sift_f2s3_cluster_col_scored, sift_f2s3_cluster_collect_try, sift_f2s3_cluster_emit_row_try,
-    sift_f2s3_cluster_pin_unhold, sift_f2s3_cluster_pin_zones_try,
+    sift_f2s3_cluster_collect_try, sift_f2s3_cluster_emit_row_try, sift_f2s3_cluster_pin_unhold,
+    sift_f2s3_cluster_pin_zones_try,
 };
 use crate::f2::storage::root::check::prims::sift_f2s3_chk_part_open_try;
 
@@ -113,7 +114,10 @@ unsafe fn col_clustering_inner(
         }
         let mut za: Vec<CClusterZone> = Vec::with_capacity(state.units.max(0) as usize);
         for c in 0..ncols {
-            let scored = state.units > 0 && sift_f2s3_cluster_col_scored(index, c);
+            let mut scored = false;
+            if state.units > 0 {
+                crate::guard::host_try(|err| leaf::f2r_scalar_int(index, c, &mut scored, err))?;
+            }
             za.clear();
             let mut nbad = 0i64;
             if scored {
@@ -198,7 +202,6 @@ pub unsafe extern "C" fn sift_f2s3_col_clustering_sql_rs(
     relid: u32,
     width: f64,
 ) -> usize {
-    use crate::f2::storage::root::host::F2rCall;
     use crate::guard::host_try;
     unsafe {
         crate::f2::storage::common::pg_rs_call_out(ptr::null_mut(), 0, |out, eb| {
@@ -208,20 +211,20 @@ pub unsafe extern "C" fn sift_f2s3_col_clustering_sql_rs(
                         msg: "width_pct must be between 0 and 100".to_owned(),
                     });
                 }
-                let mut oc = F2rCall::new().with_i([4]).with_u([u64::from(relid)]);
-                host_try(|e| oc.r(19, e))?;
-                let idx = oc.p[0];
+                let mut idx = ptr::null_mut();
+                host_try(|e| leaf::f2r_inspect_index(relid, &mut idx, e))?;
                 struct CloseIdx(*mut c_void);
                 impl Drop for CloseIdx {
                     fn drop(&mut self) {
-                        let mut cc = F2rCall::new().with_i([3]).with_ptrs([self.0]);
-                        unsafe { cc.r_void(19) };
+                        unsafe { leaf::f2r_index_close(self.0, true) };
                     }
                 }
                 let _cg = CloseIdx(idx);
-                let mut sc = F2rCall::new().with_i([2]).with_ptrs([fcinfo]);
-                host_try(|e| sc.e(49, e))?;
-                col_clustering_inner(idx, sc.p[1], width)?;
+                let mut result = ptr::null_mut();
+                host_try(|e| {
+                    crate::f2::storage::root::maint::maint_sql::f2e_srf(fcinfo, 0, &mut result, e)
+                })?;
+                col_clustering_inner(idx, result, width)?;
                 *out = 0;
                 Ok(())
             })

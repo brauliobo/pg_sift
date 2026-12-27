@@ -33,9 +33,9 @@ use super::prims::{
     TAIL_SCOPE_CHUNK, sift_f2s3_tail_compact_lock_try, sift_f2s3_tail_compact_pref_try,
     sift_f2s3_tail_dv_copy_try, sift_f2s3_tail_fsm_alloc_below_try,
     sift_f2s3_tail_fsm_move_meta_below_try, sift_f2s3_tail_fsm_release_try,
-    sift_f2s3_tail_mf_parts_bounded_try, sift_f2s3_tail_misc_try, sift_f2s3_tail_note_orphans,
-    sift_f2s3_tail_part_move_try, sift_f2s3_tail_part_open_desc_try, sift_f2s3_tail_rel_snap_try,
-    sift_f2s3_tail_scope_move_try, tail_blocks_from,
+    sift_f2s3_tail_mf_parts_bounded_try, sift_f2s3_tail_note_orphans, sift_f2s3_tail_part_move_try,
+    sift_f2s3_tail_part_open_desc_try, sift_f2s3_tail_rel_snap_try, sift_tail_invalidate,
+    sift_tail_request_derived, tail_blocks_from,
 };
 
 use crate::f2::storage::abi::consts::SIFT_PART_COMPACT;
@@ -222,46 +222,6 @@ unsafe fn check_meta_room_or_release(
     Ok(ok)
 }
 
-#[allow(clippy::too_many_arguments)]
-unsafe fn scope_move_step(
-    rel: *mut c_void,
-    op: c_int,
-    ord: c_int,
-    slot: u32,
-    gen_val: u64,
-    hdr: u32,
-    cut: u32,
-    to: &[CExtent],
-    root_to: &[CExtent],
-) -> Result<bool, SiftError> {
-    let mut ok = false;
-    let mut eb = SiftErrBuf::zeroed();
-    let rptr = if root_to.is_empty() {
-        ptr::null()
-    } else {
-        root_to.as_ptr()
-    };
-    let st = unsafe {
-        sift_f2s3_tail_scope_move_try(
-            rel,
-            op,
-            ord,
-            slot,
-            gen_val,
-            hdr,
-            cut,
-            to.as_ptr(),
-            to.len() as c_int,
-            rptr,
-            root_to.len() as c_int,
-            &mut ok,
-            &mut eb,
-        )
-    };
-    check_eb(st, &eb)?;
-    Ok(ok)
-}
-
 unsafe fn alloc_below_extents(
     rel: *mut c_void,
     blocks: u64,
@@ -429,13 +389,12 @@ unsafe fn publish_move(
         return Ok(false);
     }
     let mut eb = SiftErrBuf::zeroed();
-    // op 1 = `sift_f2_invalidate_now(rel)`, op 2 = `sift_derived_request_for_base_part(rel, compressed, 0)`.
-    let st = unsafe { sift_f2s3_tail_misc_try(rel, 1, 0, 0, ptr::null(), &mut eb) };
+    let st = unsafe { sift_tail_invalidate(rel, &mut eb) };
     if st != SiftStatus::Ok {
         return Err(err_from_buf(st, &eb));
     }
-    let is_comp = u64::from(planned.level > 0);
-    let st = unsafe { sift_f2s3_tail_misc_try(rel, 2, is_comp, 0, ptr::null(), &mut eb) };
+    let is_comp = planned.level > 0;
+    let st = unsafe { sift_tail_request_derived(rel, is_comp, &mut eb) };
     if st != SiftStatus::Ok {
         return Err(err_from_buf(st, &eb));
     }
@@ -611,19 +570,20 @@ unsafe fn move_scope(
             return Ok(PIECES_NO_ROOM);
         }
     }
-    let ok = if kind == TAIL_SCOPE_CHUNK && it.scope_ord == c_int::from(SIFT_SCOPE_LINEAGE_ORD) {
+    let mut ok = false;
+    let st = if kind == TAIL_SCOPE_CHUNK && it.scope_ord == c_int::from(SIFT_SCOPE_LINEAGE_ORD) {
         unsafe {
-            scope_move_step(
+            sift_tail_transform_move_event(
                 rel,
-                0,
-                it.scope_ord,
                 it.scope_slot,
                 it.generation,
                 it.scope_header,
                 cut,
-                &to,
-                &[],
-            )?
+                to.as_ptr(),
+                to.len() as c_int,
+                &mut ok,
+                &mut eb,
+            )
         }
     } else if kind == TAIL_SCOPE_CHUNK {
         let rblocks = it.scope_root_blocks;
@@ -639,37 +599,45 @@ unsafe fn move_scope(
             root_to.truncate(nr);
         }
         unsafe {
-            scope_move_step(
+            sift_tail_f2_scope_move_chunk(
                 rel,
-                1,
                 it.scope_ord,
                 it.scope_slot,
                 it.generation,
                 it.scope_header,
                 cut,
-                &to,
-                &root_to,
-            )?
+                to.as_ptr(),
+                to.len() as c_int,
+                if root_to.is_empty() {
+                    ptr::null()
+                } else {
+                    root_to.as_ptr()
+                },
+                root_to.len() as c_int,
+                &mut ok,
+                &mut eb,
+            )
         }
     } else {
         unsafe {
-            scope_move_step(
+            sift_tail_f2_scope_move_tail(
                 rel,
-                2,
                 it.scope_ord,
-                0,
                 it.generation,
                 it.scope_header,
                 cut,
-                &to,
-                &[],
-            )?
+                to.as_ptr(),
+                to.len() as c_int,
+                &mut ok,
+                &mut eb,
+            )
         }
     };
+    check_eb(st, &eb)?;
     if !ok {
         return Ok(PIECES_SKIPPED);
     }
-    let st = unsafe { sift_f2s3_tail_misc_try(rel, 1, 0, 0, ptr::null(), &mut eb) };
+    let st = unsafe { sift_tail_invalidate(rel, &mut eb) };
     if st != SiftStatus::Ok {
         return Err(err_from_buf(st, &eb));
     }
@@ -766,4 +734,43 @@ pub(super) unsafe fn tail_move_below(
         return Err(err_from_buf(st, &eb));
     }
     Ok((true, rewritten))
+}
+
+unsafe extern "C" {
+    fn sift_tail_transform_move_event(
+        rel: *mut c_void,
+        slot: u32,
+        generation: u64,
+        header: u32,
+        cut: u32,
+        to: *const CExtent,
+        nto: c_int,
+        ok: *mut bool,
+        err: *mut SiftErrBuf,
+    ) -> SiftStatus;
+    fn sift_tail_f2_scope_move_chunk(
+        rel: *mut c_void,
+        ord: c_int,
+        slot: u32,
+        generation: u64,
+        header: u32,
+        cut: u32,
+        to: *const CExtent,
+        nto: c_int,
+        root_to: *const CExtent,
+        nroot_to: c_int,
+        ok: *mut bool,
+        err: *mut SiftErrBuf,
+    ) -> SiftStatus;
+    fn sift_tail_f2_scope_move_tail(
+        rel: *mut c_void,
+        ord: c_int,
+        generation: u64,
+        header: u32,
+        cut: u32,
+        to: *const CExtent,
+        nto: c_int,
+        ok: *mut bool,
+        err: *mut SiftErrBuf,
+    ) -> SiftStatus;
 }

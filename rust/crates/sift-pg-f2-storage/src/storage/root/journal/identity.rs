@@ -14,16 +14,14 @@ use sift_f2_wire::page::BLCKSZ;
 use sift_host::SiftError;
 
 use crate::f2::storage::abi::base::pg_free;
-use crate::f2::storage::common::{
-    check_eb, err_from_buf, pg_rs_call, pg_rs_call_out, unsupported_err,
-};
+use crate::f2::storage::common::{err_from_buf, pg_rs_call, pg_rs_call_out, unsupported_err};
 use crate::guard::{opt_slice, run_ffi};
 
 use super::prims::{
     CJournalIdentity, CJrnlColRelCache, SIFT_JID_AMBIGUOUS, SIFT_JID_CONFLICT, SIFT_JID_NONE,
     SIFT_JID_NOT_INTEGER, SIFT_JID_OK, rel_or_att_name, sift_f2s3_jrnl_check_drop_nn_try,
-    sift_f2s3_jrnl_col_rel_get_try, sift_f2s3_jrnl_consumer_key_try, sift_f2s3_jrnl_ident_ops_try,
-    sift_f2s3_jrnl_peek_pages_try, sift_f2s3_jrnl_sole_unique_cands_try, sift_f2s3_jrnl_visit,
+    sift_f2s3_jrnl_col_rel_get_try, sift_f2s3_jrnl_consumer_key_try, sift_f2s3_jrnl_peek_pages_try,
+    sift_f2s3_jrnl_sole_unique_cands_try, sift_f2s3_jrnl_visit,
 };
 
 pub(crate) unsafe fn peek_bound_att(index: *mut c_void) -> Result<i16, SiftError> {
@@ -72,42 +70,11 @@ unsafe fn check_eligible_att(
     require_notnull: bool,
 ) -> Result<(c_int, u32), SiftError> {
     let mut oid = 0u32;
-    let mut dummy_att = 0i16;
     let mut status = SIFT_JID_NONE;
-    let mut eb = SiftErrBuf::zeroed();
-    let op = if require_notnull { 1 } else { 2 };
-    let st = unsafe {
-        sift_f2s3_jrnl_ident_ops_try(
-            heap,
-            ptr::null_mut(),
-            op,
-            att,
-            &mut oid,
-            &mut dummy_att,
-            &mut status,
-            &mut eb,
-        )
-    };
-    if st != SiftStatus::Ok {
-        return Err(err_from_buf(st, &eb));
-    }
+    crate::guard::host_try(|eb| unsafe {
+        sift_jrnl_eligible(heap, att, require_notnull, &mut oid, &mut status, eb)
+    })?;
     Ok((status, oid))
-}
-
-unsafe fn ident_op(
-    heap: *mut c_void,
-    index: *mut c_void,
-    op: c_int,
-    arg: i16,
-    oid: &mut u32,
-    att: &mut i16,
-    st_out: &mut c_int,
-) -> Result<(), SiftError> {
-    let mut eb = SiftErrBuf::zeroed();
-    check_eb(
-        unsafe { sift_f2s3_jrnl_ident_ops_try(heap, index, op, arg, oid, att, st_out, &mut eb) },
-        &eb,
-    )
 }
 
 pub unsafe fn resolve_identity(
@@ -119,20 +86,7 @@ pub unsafe fn resolve_identity(
     // SAFETY: testing phase counter (`explicit_key_att_visits`).
     unsafe { sift_f2s3_jrnl_visit(12, 1) };
     let mut eb = SiftErrBuf::zeroed();
-    let mut dummy_oid = 0u32;
-    let mut explicit_att = 0i16;
-    let mut dummy_st = 0;
-    unsafe {
-        ident_op(
-            heap,
-            index,
-            0,
-            0,
-            &mut dummy_oid,
-            &mut explicit_att,
-            &mut dummy_st,
-        )?
-    };
+    let explicit_att = unsafe { sift_jrnl_explicit(index) };
     let bound_att = if inspect_header {
         unsafe { peek_bound_att(index)? }
     } else {
@@ -159,21 +113,7 @@ pub unsafe fn resolve_identity(
 
     let mut pk_oid = 0u32;
     let mut pk_att = 0i16;
-    let st = unsafe {
-        sift_f2s3_jrnl_ident_ops_try(
-            heap,
-            ptr::null_mut(),
-            3,
-            0,
-            &mut pk_oid,
-            &mut pk_att,
-            &mut dummy_st,
-            &mut eb,
-        )
-    };
-    if st != SiftStatus::Ok {
-        return Err(err_from_buf(st, &eb));
-    }
+    crate::guard::host_try(|eb| unsafe { sift_jrnl_primary(heap, &mut pk_oid, &mut pk_att, eb) })?;
     let mut pk_status = SIFT_JID_NONE;
     if pk_oid != 0 {
         let (pst, _) = unsafe { check_eligible_att(heap, pk_att, true)? };
@@ -260,20 +200,7 @@ pub(super) unsafe fn bind_lock_identity(
             ),
         });
     }
-    let mut lock_oid = id.unique_oid;
-    let mut dummy_att = 0i16;
-    let mut dummy_st = 0;
-    unsafe {
-        ident_op(
-            heap,
-            index,
-            4,
-            0,
-            &mut lock_oid,
-            &mut dummy_att,
-            &mut dummy_st,
-        )?
-    };
+    crate::guard::host_try(|eb| unsafe { sift_jrnl_lock_key(id.unique_oid, eb) })?;
     let recheck = unsafe { resolve_identity(heap, index, referenced_key, true)? };
     if recheck.status != SIFT_JID_OK
         || recheck.attnum != id.attnum
@@ -399,4 +326,23 @@ pub unsafe extern "C" fn sift_f2_journal_key(
             })
         })
     }
+}
+
+unsafe extern "C" {
+    fn sift_jrnl_explicit(index: *mut c_void) -> i16;
+    fn sift_jrnl_eligible(
+        heap: *mut c_void,
+        att: i16,
+        require_notnull: bool,
+        oid: *mut u32,
+        status: *mut c_int,
+        err: *mut SiftErrBuf,
+    ) -> SiftStatus;
+    fn sift_jrnl_primary(
+        heap: *mut c_void,
+        oid: *mut u32,
+        att: *mut i16,
+        err: *mut SiftErrBuf,
+    ) -> SiftStatus;
+    fn sift_jrnl_lock_key(oid: u32, err: *mut SiftErrBuf) -> SiftStatus;
 }

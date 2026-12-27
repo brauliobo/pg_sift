@@ -29,9 +29,8 @@ use super::prims::{
     PIECES_MOVED, SIFT_TAIL_MOVE_HOLDERS, sift_f2s3_chk_mcxt_create_try, sift_f2s3_chk_mcxt_switch,
     sift_f2s3_tail_fsm_action_try, sift_f2s3_tail_io_snap, sift_f2s3_tail_mcxt_bytes,
     sift_f2s3_tail_mcxt_current, sift_f2s3_tail_meta_hw, sift_f2s3_tail_mf_rehome_owners_try,
-    sift_f2s3_tail_misc_try, sift_f2s3_tail_owner_counters, sift_f2s3_tail_rehome_packed_try,
-    sift_f2s3_tail_rel_snap_try, sift_f2s3_tail_stats_ptr, sift_f2s3_tail_unlock_rel,
-    sift_f2s3_tail_visit,
+    sift_f2s3_tail_owner_counters, sift_f2s3_tail_rehome_packed_try, sift_f2s3_tail_rel_snap_try,
+    sift_f2s3_tail_stats_ptr, sift_f2s3_tail_unlock_rel, sift_f2s3_tail_visit,
 };
 
 use crate::abi::SIFT_BUDGET_MAINT_MEM;
@@ -384,12 +383,8 @@ impl Host for RehomeHost {
 
     fn note_lock_yield(&mut self, lock_skipped: bool) -> Result<(), SiftError> {
         if lock_skipped && sift_worker_paced() {
-            let mut eb = SiftErrBuf::zeroed();
-            // op 5 = `sift_pacer_note_lock_yield(RelationGetRelid(rel))`.
-            let st = unsafe { sift_f2s3_tail_misc_try(self.rel, 5, 0, 0, ptr::null(), &mut eb) };
-            if st != SiftStatus::Ok {
-                return Err(err_from_buf(st, &eb));
-            }
+            let oid = unsafe { sift_pg_col::pg_prim::sift_cpg_rel_oid(self.rel) };
+            crate::host::sift_pacer_note_lock_yield(oid);
         }
         Ok(())
     }
@@ -443,25 +438,15 @@ impl Host for RehomeHost {
     fn report(&mut self, advanced: u64, written: u64) -> Result<(), SiftError> {
         // SAFETY: reads `sift_rehome_stats.holders`.
         let holders = unsafe { (*sift_f2s3_tail_stats_ptr()).holders };
-        let mut eb = SiftErrBuf::zeroed();
-        // op 4 = `sift_maint_stage(SIFT_PHASE_RELOCATE, holders, 0)`.
-        let st = unsafe { sift_f2s3_tail_misc_try(self.rel, 4, holders, 0, ptr::null(), &mut eb) };
-        if st != SiftStatus::Ok {
-            return Err(err_from_buf(st, &eb));
-        }
+        use crate::f2::storage::compact::exec_core::vac_run_api::SIFT_PHASE_RELOCATE;
+        crate::host::sift_maint_stage(SIFT_PHASE_RELOCATE as u32, holders, 0);
         sift_progress_step(advanced as i64, written.saturating_mul(SIFT_BLCKSZ));
         Ok(())
     }
 
-    fn gate(&mut self, finishing: bool) -> Result<(), SiftError> {
-        let mut eb = SiftErrBuf::zeroed();
-        // op 6 = `SIFT_F2_GATE(finishing ? REHOME_FINISH : REHOME_WINDOW)`.
-        let st = unsafe {
-            sift_f2s3_tail_misc_try(self.rel, 6, u64::from(finishing), 0, ptr::null(), &mut eb)
-        };
-        if st != SiftStatus::Ok {
-            return Err(err_from_buf(st, &eb));
-        }
+    fn gate(&mut self, _finishing: bool) -> Result<(), SiftError> {
+        #[cfg(feature = "testing")]
+        crate::guard::host_try(|eb| unsafe { super::prims::sift_tail_gate(_finishing, eb) })?;
         Ok(())
     }
 }

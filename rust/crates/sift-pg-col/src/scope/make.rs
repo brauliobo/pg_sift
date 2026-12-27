@@ -8,13 +8,13 @@ use core::ptr;
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 
+use crate::pg_prim::sift_cpg_pfree;
 use crate::{host::agg::sift_rs_scope_hop_attrs, host::agg::sift_rs_scope_journal_rank};
 use crate::{
     host::f2::sift_rs_f2b_group_journals_by_heap, host::f2::sift_rs_f2b_managed_journal_comment,
     host::f2::sift_rs_f2b_pending_journal_clear, host::f2::sift_rs_f2b_pending_journal_has,
     host::f2::sift_rs_f2b_pending_journal_list,
 };
-use crate::{pg_prim::CpgCall, pg_prim::cpg_call, pg_prim::sift_cpg_pfree};
 
 const MANAGED_MEMO_N: usize = 8;
 #[allow(unused_imports)]
@@ -45,41 +45,15 @@ thread_local! {
     };
 }
 
-use crate::scope::journal_helpers::sift_cpg_sm_op;
-
-const OP_MANAGED_PRECHECK: i32 = 1;
-use crate::{common::OP_CATMEMO_BEGIN, common::OP_CATMEMO_VALID};
-const OP_GET_COMMENT: i32 = 4;
-const OP_MAKE_LOCK_CHECK: i32 = 5;
-const OP_MAKE_BUILD_AND_FINISH: i32 = 6;
-const OP_DROP_SCAN_MADE: i32 = 7;
-const OP_DROP_ONE: i32 = 8;
-const OP_INDEX_GET_REL: i32 = 9;
-const OP_VALIDATE_GROUP: i32 = 10;
-const OP_VALIDATE_FINISH: i32 = 11;
-const OP_REL_INDEX_LIST: i32 = 12;
-const OP_JOURNAL_CAND_CHECK: i32 = 13;
-const OP_JOURNAL_CAND_RANK: i32 = 14;
-const OP_JOURNAL_CLOSE: i32 = 15;
-const MAKE_IS_BINARY_UPGRADE: i32 = 16;
-const OP_ALTER_CHECK: i32 = 17;
-
-fn sm_is_binary_upgrade() -> Result<bool, SiftError> {
-    let mut c = CpgCall::default();
-    cpg_call(sift_cpg_sm_op, MAKE_IS_BINARY_UPGRADE, &mut c)?;
-    Ok(c.b[0])
-}
-
 fn journal_managed_inner(index: u32) -> Result<bool, SiftError> {
-    let mut c = CpgCall::default();
-    c.u[0] = u64::from(index);
-    cpg_call(sift_cpg_sm_op, OP_MANAGED_PRECHECK, &mut c)?;
-    if !c.b[0] {
+    let mut c_pair: bool = Default::default();
+    crate::guard::host_try(|eb| unsafe {
+        super::host_b2::journal_managed_precheck(u64::from(index), &mut c_pair, eb)
+    })?;
+    if !c_pair {
         return Ok(false);
     }
-    let mut bc = CpgCall::default();
-    cpg_call(sift_cpg_sm_op, OP_CATMEMO_BEGIN, &mut bc)?;
-    let gen_val = bc.u[0];
+    let gen_val = super::journal::catmemo_begin(2)?;
     if let Some(m) = MANAGED_MEMO.with(|s| {
         s.borrow()
             .entries
@@ -89,14 +63,12 @@ fn journal_managed_inner(index: u32) -> Result<bool, SiftError> {
     }) {
         return Ok(m);
     }
-    let mut cc = CpgCall::default();
-    cc.u[0] = u64::from(index);
-    cpg_call(sift_cpg_sm_op, OP_GET_COMMENT, &mut cc)?;
-    let managed = unsafe { sift_rs_f2b_managed_journal_comment(cc.p[0].cast::<c_char>()) };
-    let mut vc = CpgCall::default();
-    vc.u[0] = gen_val;
-    cpg_call(sift_cpg_sm_op, OP_CATMEMO_VALID, &mut vc)?;
-    if vc.b[0] {
+    let mut cc_comment: *mut c_char = Default::default();
+    crate::guard::host_try(|eb| unsafe {
+        super::ffi::sift_sc_comment(index, &mut cc_comment, eb)
+    })?;
+    let managed = unsafe { sift_rs_f2b_managed_journal_comment(cc_comment) };
+    if unsafe { super::ffi::sift_sc_memo_valid(2, gen_val) } {
         MANAGED_MEMO.with(|s| {
             let mut st = s.borrow_mut();
             let slot = st.slot % MANAGED_MEMO_N;
@@ -127,14 +99,14 @@ pub unsafe fn sift_rs_scope_journal_managed(
 }
 
 fn journal_cand_rank(ioid: u32, open_idx: *mut c_void, scope_key: i16) -> Result<c_int, SiftError> {
-    if sm_is_binary_upgrade()? {
+    if unsafe { crate::ks_host::sift_ks_binary_upgrade() } {
         return Ok(if journal_managed_inner(ioid)? { 2 } else { 0 });
     }
-    let mut c = CpgCall::default();
-    c.u[0] = u64::from(ioid);
-    c.p[0] = open_idx;
-    cpg_call(sift_cpg_sm_op, OP_JOURNAL_CAND_RANK, &mut c)?;
-    Ok(sift_rs_scope_journal_rank(c.i[0] as i16, scope_key))
+    let mut c_att: i64 = Default::default();
+    crate::guard::host_try(|eb| unsafe {
+        super::host_b2::journal_cand_rank(u64::from(ioid), open_idx, &mut c_att, eb)
+    })?;
+    Ok(sift_rs_scope_journal_rank(c_att as i16, scope_key))
 }
 
 fn journal_index_inner(
@@ -143,11 +115,13 @@ fn journal_index_inner(
     scope_key: i16,
     pair_btree: u32,
 ) -> Result<u32, SiftError> {
-    let mut lc = CpgCall::default();
-    lc.p[0] = rel;
-    cpg_call(sift_cpg_sm_op, OP_REL_INDEX_LIST, &mut lc)?;
-    let oids_ptr = lc.p[1].cast::<u32>();
-    let n = lc.u[0] as usize;
+    let mut lc_oids: *mut c_void = Default::default();
+    let mut lc_count: u64 = Default::default();
+    crate::guard::host_try(|eb| unsafe {
+        super::host_b2::journal_rel_index_list(rel, &mut lc_oids, &mut lc_count, eb)
+    })?;
+    let oids_ptr = lc_oids.cast::<u32>();
+    let n = lc_count as usize;
     let oids: Vec<u32> = if n > 0 && !oids_ptr.is_null() {
         unsafe { core::slice::from_raw_parts(oids_ptr, n) }.to_vec()
     } else {
@@ -164,25 +138,34 @@ fn journal_index_inner(
         if ioid == pair_btree {
             continue;
         }
-        let mut cc = CpgCall::default();
-        cc.u[0] = u64::from(ioid);
-        cc.u[1] = u64::from(pair_btree);
-        cc.i[0] = i64::from(member);
-        cc.i[1] = i64::from(scope_key);
-        cc.b[0] = sift_rs_f2b_pending_journal_has(ioid);
-        cc.b[1] = have_pair_pred;
-        cc.p[0] = pair_pred;
-        cpg_call(sift_cpg_sm_op, OP_JOURNAL_CAND_CHECK, &mut cc)?;
-        have_pair_pred = cc.b[1];
-        pair_pred = cc.p[0];
-        let idx_rel = cc.p[1];
-        if !cc.b[2] {
+        let mut cc_loaded: bool = Default::default();
+        let mut cc_predicate: *mut c_void = Default::default();
+        let mut cc_index: *mut c_void = Default::default();
+        let mut cc_valid: bool = Default::default();
+        crate::guard::host_try(|eb| unsafe {
+            super::host_b2::journal_cand_check(
+                u64::from(ioid),
+                u64::from(pair_btree),
+                i64::from(member),
+                i64::from(scope_key),
+                sift_rs_f2b_pending_journal_has(ioid),
+                have_pair_pred,
+                pair_pred,
+                &mut cc_loaded,
+                &mut cc_predicate,
+                &mut cc_index,
+                &mut cc_valid,
+                eb,
+            )
+        })?;
+        have_pair_pred = cc_loaded;
+        pair_pred = cc_predicate;
+        let idx_rel = cc_index;
+        if !cc_valid {
             continue;
         }
         let close_idx = |r: *mut c_void| -> Result<(), SiftError> {
-            let mut cl = CpgCall::default();
-            cl.p[0] = r;
-            cpg_call(sift_cpg_sm_op, OP_JOURNAL_CLOSE, &mut cl)
+            crate::guard::host_try(|eb| unsafe { super::host_b2::journal_close(r, eb) })
         };
         if best == 0 {
             best = ioid;
@@ -266,12 +249,15 @@ pub unsafe fn sift_rs_scope_journal_make(
     eb: *mut SiftErrBuf,
 ) -> SiftStatus {
     crate::ffi_guard!(eb, {
-        let mut lc = CpgCall::default();
-        lc.p[0] = spec.cast_mut();
-        lc.p[1] = rel;
-        lc.i[0] = i64::from(member);
-        lc.i[1] = i64::from(key);
-        cpg_call(sift_cpg_sm_op, OP_MAKE_LOCK_CHECK, &mut lc)?;
+        crate::guard::host_try(|eb| unsafe {
+            super::host_b2::journal_make_lock_check(
+                spec.cast_mut(),
+                rel,
+                i64::from(member),
+                i64::from(key),
+                eb,
+            )
+        })?;
         let (a, b) = if hop == 2 {
             (key, member)
         } else {
@@ -287,14 +273,19 @@ pub unsafe fn sift_rs_scope_journal_make(
             unsafe { *out_oid = existing };
             return Ok(());
         }
-        let mut bc = CpgCall::default();
-        bc.p[0] = spec.cast_mut();
-        bc.p[1] = rel;
-        bc.i[0] = i64::from(member);
-        bc.i[1] = i64::from(key);
-        bc.b[0] = make == SIFT_JOURNAL_EMPTY;
-        cpg_call(sift_cpg_sm_op, OP_MAKE_BUILD_AND_FINISH, &mut bc)?;
-        unsafe { *out_oid = bc.u[0] as u32 };
+        let mut bc_journal: u32 = Default::default();
+        crate::guard::host_try(|eb| unsafe {
+            super::host_b2::journal_make_build_and_finish(
+                spec.cast_mut(),
+                rel,
+                i64::from(member),
+                i64::from(key),
+                make == SIFT_JOURNAL_EMPTY,
+                &mut bc_journal,
+                eb,
+            )
+        })?;
+        unsafe { *out_oid = bc_journal };
         Ok(())
     })
 }
@@ -305,10 +296,13 @@ pub unsafe fn sift_rs_scope_journal_make(
 /// `eb` must be valid.
 pub unsafe fn sift_rs_scope_journal_drop_unused(eb: *mut SiftErrBuf) -> SiftStatus {
     crate::ffi_guard!(eb, {
-        let mut sc = CpgCall::default();
-        cpg_call(sift_cpg_sm_op, OP_DROP_SCAN_MADE, &mut sc)?;
-        let ptr = sc.p[0].cast::<u32>();
-        let n = sc.u[0] as usize;
+        let mut sc_journals: *mut u32 = Default::default();
+        let mut sc_count: i32 = Default::default();
+        crate::guard::host_try(|eb| unsafe {
+            super::ffi::sift_sc_managed_journals(&mut sc_journals, &mut sc_count, eb)
+        })?;
+        let ptr = sc_journals.cast::<u32>();
+        let n = sc_count as usize;
         let made: Vec<u32> = if n > 0 && !ptr.is_null() {
             unsafe { core::slice::from_raw_parts(ptr, n) }.to_vec()
         } else {
@@ -318,9 +312,9 @@ pub unsafe fn sift_rs_scope_journal_drop_unused(eb: *mut SiftErrBuf) -> SiftStat
             unsafe { sift_cpg_pfree(ptr.cast()) };
         }
         for index in made {
-            let mut dc = CpgCall::default();
-            dc.u[0] = u64::from(index);
-            cpg_call(sift_cpg_sm_op, OP_DROP_ONE, &mut dc)?;
+            crate::guard::host_try(|eb| unsafe {
+                super::host_b2::journal_drop_one(u64::from(index), eb)
+            })?;
         }
         Ok(())
     })
@@ -345,10 +339,11 @@ pub unsafe fn sift_rs_scope_journals_validate(eb: *mut SiftErrBuf) -> SiftStatus
         unsafe { sift_cpg_pfree(raw.cast()) };
         let mut heaps = vec![0u32; nu];
         for (i, &oid) in raw_vec.iter().enumerate() {
-            let mut ic = CpgCall::default();
-            ic.u[0] = u64::from(oid);
-            cpg_call(sift_cpg_sm_op, OP_INDEX_GET_REL, &mut ic)?;
-            heaps[i] = ic.u[1] as u32;
+            let mut ic_heap: u32 = Default::default();
+            crate::guard::host_try(|eb| unsafe {
+                super::ffi::sift_sc_index_heap(oid, false, &mut ic_heap, eb)
+            })?;
+            heaps[i] = ic_heap;
         }
         let mut sorted = vec![0u32; nu];
         let mut gheaps = vec![0u32; nu];
@@ -367,19 +362,19 @@ pub unsafe fn sift_rs_scope_journals_validate(eb: *mut SiftErrBuf) -> SiftStatus
         for g in 0..ngroups {
             let s = gstarts[g] as usize;
             let e = gstarts[g + 1] as usize;
-            let mut vc = CpgCall::default();
-            vc.u[0] = u64::from(gheaps[g]);
-            vc.p[0] = sorted[s..e].as_ptr().cast_mut().cast();
-            vc.u[1] = (e - s) as u64;
-            vc.u[2] = u64::from(limit);
-            cpg_call(sift_cpg_sm_op, OP_VALIDATE_GROUP, &mut vc)?;
-            limit = vc.u[2] as u32;
+            crate::guard::host_try(|eb| unsafe {
+                super::ffi::sift_sc_validate_group(
+                    gheaps[g],
+                    &mut limit,
+                    sorted[s..e].as_ptr(),
+                    (e - s) as i32,
+                    eb,
+                )
+            })?;
         }
-        let mut fc = CpgCall::default();
-        fc.u[0] = u64::from(limit);
-        fc.p[0] = sorted.as_ptr().cast_mut().cast();
-        fc.u[1] = sorted.len() as u64;
-        cpg_call(sift_cpg_sm_op, OP_VALIDATE_FINISH, &mut fc)?;
+        crate::guard::host_try(|eb| unsafe {
+            super::ffi::sift_sc_validate_finish(limit, sorted.as_ptr(), sorted.len() as i32, eb)
+        })?;
         sift_rs_f2b_pending_journal_clear();
         Ok(())
     })
@@ -391,8 +386,6 @@ pub unsafe fn sift_rs_scope_journals_validate(eb: *mut SiftErrBuf) -> SiftStatus
 /// `index` and `eb` must be valid.
 pub unsafe fn sift_rs_scope_journal_alter(index: *mut c_void, eb: *mut SiftErrBuf) -> SiftStatus {
     crate::ffi_guard!(eb, {
-        let mut c = CpgCall::default();
-        c.p[0] = index;
-        cpg_call(sift_cpg_sm_op, OP_ALTER_CHECK, &mut c)
+        crate::guard::host_try(|eb| unsafe { super::host_b2::journal_alter_check(index, eb) })
     })
 }

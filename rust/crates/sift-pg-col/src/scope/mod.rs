@@ -2,6 +2,7 @@
 
 pub mod decl;
 pub mod declaration;
+mod ffi;
 pub mod host_a2;
 pub mod host_a3;
 pub mod host_b2;

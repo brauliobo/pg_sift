@@ -18,7 +18,6 @@ pub use crate::f2::storage::root::check::prims::sift_f2s3_chk_mcxt_create_try;
 pub(crate) use crate::f2::storage::root::check::prims::{
     sift_f2s3_chk_mcxt_switch, sift_f2s3_chk_part_open_try as sift_f2s3_tail_part_open_desc_try,
 };
-use crate::f2::storage::root::host::F2rCall;
 pub use crate::f2::storage::root::tail::stream_ops::{
     sift_f2s3_tail_mf_relist_try, sift_f2s3_tail_mf_stream_partlist_try,
 };
@@ -252,17 +251,6 @@ pub fn tail_blocks_from(ext: &[Extent], cut: u32) -> u64 {
     blocks
 }
 
-pub unsafe fn sift_f2s3_tail_stats_ptr() -> *mut RehomeStats {
-    let mut c = F2rCall::new();
-    unsafe { c.jt_void(80) };
-    c.p[0].cast()
-}
-
-pub unsafe fn sift_f2s3_tail_visit(tag: c_int) {
-    let mut c = F2rCall::new().with_i([i64::from(tag)]);
-    unsafe { c.jt_void(81) };
-}
-
 pub unsafe fn sift_f2s3_tail_meta_hw(meta: *const c_void) -> u32 {
     unsafe { (*(meta.cast::<sift_f2_manifest::wire::SiftColMetaPageData>())).high_water }
 }
@@ -321,12 +309,6 @@ pub unsafe fn sift_f2s3_tail_rel_snap_try(
             return st;
         }
     }
-    let mut c = F2rCall::new().with_ptrs([rel, store.cast_mut()]);
-    let st = unsafe { c.jt(86, err) };
-    if st != SiftStatus::Ok {
-        return st;
-    }
-    let flags = c.i[0];
     let am_derived = m.common.am_kind == 3 || m.common.am_kind == 4;
     unsafe {
         *out = CTailRelSnap {
@@ -335,72 +317,27 @@ pub unsafe fn sift_f2s3_tail_rel_snap_try(
             nscopes: m.nscopes as c_int,
             manifest_version: m.manifest_version,
             next_gen: m.next_gen,
-            nblocks: c.u[0] as u32,
+
             reusable,
             quarantine: fsm_shrink.quarantine_blocks,
             struct_pending: fsm_shrink.struct_pending_blocks,
             meta_free: fsm_shrink.meta_free,
-            relid: c.u[1] as u32,
-            locator: c.loc(2),
-            relhasindex: c.b[0],
-            standby_blocks_tail: c.b[1],
-            xid_unassignable: c.b[2],
-            step_active: c.b[3],
-            step_spent: (flags & 8) != 0,
-            scoped: !store.is_null() && !am_derived && (flags & 4) != 0,
-            scanned_here: (flags & 1) != 0,
-            paced_keeps_dead: (flags & 2) != 0,
+            ..CTailRelSnap::default()
         };
-    }
-    SiftStatus::Ok
-}
-
-pub unsafe fn sift_f2s3_tail_io_snap(out: *mut CTailIoSnap) {
-    let mut c = F2rCall::new();
-    unsafe {
-        c.jt_void(87);
-        *out = CTailIoSnap {
-            hits: c.i[0],
-            reads: c.i[1],
-            dirtied: c.i[2],
-            written: c.i[3],
-            wal: c.u[0],
-            temp_read: c.i[4],
-            temp_written: c.i[5],
-        };
+        sift_tail_rel_info(rel, store, am_derived, out, err)
     }
 }
 
 pub unsafe fn sift_f2s3_tail_owner_counters(out: *mut CTailOwnerCounters) {
-    let mut c = F2rCall::new();
     unsafe {
-        c.jt_void(87);
         let os = &raw const crate::f2::manifest::mf_io::sift_owner_stats;
         *out = CTailOwnerCounters {
             list_pages: (*os).list_pages,
-            page_writes: c.u[1],
+            page_writes: sift_xlog_pages_written,
             owner_writes: (*os).writes,
             owner_peak: (*os).peak,
         };
     }
-}
-
-pub unsafe fn sift_f2s3_tail_cursor_get_try(
-    rel: *mut c_void,
-    out: *mut TailCursor,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    let mut c = F2rCall::new().with_ptrs([rel, out.cast()]);
-    unsafe { c.jt(89, err) }
-}
-
-pub unsafe fn sift_f2s3_tail_cursor_set_try(
-    rel: *mut c_void,
-    cur: *const TailCursor,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    let mut c = F2rCall::new().with_ptrs([rel, cur.cast_mut().cast()]);
-    unsafe { c.jt(90, err) }
 }
 
 pub unsafe fn sift_f2s3_tail_fsm_is_meta_try(
@@ -552,11 +489,6 @@ pub unsafe fn sift_f2s3_tail_fsm_action_try(
         unsafe { *out_u64 = v };
     }
     st
-}
-
-pub unsafe fn sift_f2s3_tail_unlock_rel(rel: *mut c_void) {
-    let mut c = F2rCall::new().with_ptrs([rel]);
-    unsafe { c.jt_void(96) };
 }
 
 pub unsafe fn sift_f2s3_tail_note_orphans(rel: *mut c_void) {
@@ -712,8 +644,7 @@ pub unsafe fn sift_f2s3_tail_part_move_try(
     }
     #[cfg(feature = "testing")]
     {
-        let mut c = F2rCall::new();
-        let st2 = unsafe { c.jt(106, err) };
+        let st2 = unsafe { sift_tail_test_move(err) };
         if st2 != SiftStatus::Ok {
             return st2;
         }
@@ -734,21 +665,31 @@ pub unsafe fn sift_f2s3_tail_dv_copy_try(
     }
 }
 
-pub unsafe fn sift_f2s3_tail_scope_root_read_try(
-    rel: *mut c_void,
-    part: *const CSiftPart,
-    root_sec: *const c_void,
-    chunks_out: *mut *mut CScopeChunkExtent,
-    count_out: *mut u32,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    let mut c = F2rCall::new().with_ptrs([rel, part.cast_mut().cast(), root_sec.cast_mut()]);
-    let st = unsafe { c.jt(108, err) };
-    unsafe {
-        *chunks_out = c.p[3].cast();
-        *count_out = c.u[0] as u32;
-    }
-    st
-}
-
 pub use super::prims_tail::*;
+
+unsafe extern "C" {
+    pub fn sift_f2s3_tail_stats_ptr() -> *mut RehomeStats;
+    pub fn sift_f2s3_tail_visit(tag: c_int);
+    fn sift_tail_rel_info(
+        rel: *mut c_void,
+        store: *const c_void,
+        derived: bool,
+        out: *mut CTailRelSnap,
+        err: *mut SiftErrBuf,
+    ) -> SiftStatus;
+    pub fn sift_f2s3_tail_io_snap(out: *mut CTailIoSnap);
+    static mut sift_xlog_pages_written: u64;
+    pub fn sift_tail_cursor_get(rel: *mut c_void, out: *mut TailCursor);
+    pub fn sift_tail_cursor_set(rel: *mut c_void, out: *const TailCursor);
+    pub fn sift_f2s3_tail_unlock_rel(rel: *mut c_void);
+    #[cfg(feature = "testing")]
+    fn sift_tail_test_move(err: *mut SiftErrBuf) -> SiftStatus;
+    pub fn sift_f2s3_tail_scope_root_read_try(
+        rel: *mut c_void,
+        part: *const CSiftPart,
+        root_sec: *const c_void,
+        chunks_out: *mut *mut CScopeChunkExtent,
+        count_out: *mut u32,
+        err: *mut SiftErrBuf,
+    ) -> SiftStatus;
+}

@@ -27,11 +27,10 @@ const SIFT_SQL_SECTIONS: c_int = 6;
 const SIFT_SQL_VERIFY: c_int = 7;
 
 use super::prims::{
-    sift_f2s3_maint_check_close, sift_f2s3_maint_check_open_try, sift_f2s3_maint_check_step_try,
-    sift_f2s3_maint_gran_meta_try, sift_f2s3_maint_leaves_begin_try,
-    sift_f2s3_maint_leaves_emit_close_try, sift_f2s3_maint_leaves_part_stats_try,
-    sift_f2s3_maint_read_ranges_try, sift_f2s3_maint_seg_corrupt_try,
-    sift_f2s3_maint_sql_dispatch_try, sift_f2s3_maint_verify_try,
+    sift_f2s3_maint_check_close, sift_f2s3_maint_check_open_try, sift_f2s3_maint_gran_meta_try,
+    sift_f2s3_maint_leaves_begin_try, sift_f2s3_maint_leaves_emit_close_try,
+    sift_f2s3_maint_leaves_part_stats_try, sift_f2s3_maint_read_ranges_try,
+    sift_f2s3_maint_seg_corrupt_try, sift_f2s3_maint_sql_dispatch_try, sift_f2s3_maint_verify_try,
 };
 
 unsafe extern "C" {
@@ -150,18 +149,7 @@ pub unsafe fn sift_f2_part_chunk_refs(
 }
 
 unsafe fn check_rel_steps(ck: *mut c_void, rel: *mut c_void) -> Result<(), SiftError> {
-    let mut eb = SiftErrBuf::zeroed();
-    for which in 0..6 {
-        let mut ok = false;
-        let st = unsafe { sift_f2s3_maint_check_step_try(ck, rel, which, &mut ok, &mut eb) };
-        if st != SiftStatus::Ok {
-            return Err(err_from_buf(st, &eb));
-        }
-        if !ok {
-            break;
-        }
-    }
-    Ok(())
+    unsafe { crate::guard::host_try(|eb| f2e_check_relation(ck, rel, eb)) }
 }
 
 #[unsafe(no_mangle)]
@@ -187,13 +175,13 @@ pub unsafe extern "C" fn sift_f2_check(ck: *mut c_void, indexoid: u32, heapallin
                 }
                 let res = (|| -> Result<(), SiftError> {
                     check_rel_steps(ck, index)?;
-                    let mut ok = false;
-                    let st = sift_f2s3_maint_check_step_try(ck, index, 6, &mut ok, &mut ceb);
+
+                    let st = f2e_check_journal(ck, index, &mut ceb);
                     if st != SiftStatus::Ok {
                         return Err(err_from_buf(st, &ceb));
                     }
                     if heapallindexed {
-                        let st = sift_f2s3_maint_check_step_try(ck, index, 7, &mut ok, &mut ceb);
+                        let st = f2e_check_heap(ck, index, &mut ceb);
                         if st != SiftStatus::Ok {
                             return Err(err_from_buf(st, &ceb));
                         }
@@ -305,4 +293,10 @@ pub unsafe fn sift_col_v2_sql(fn_id: c_int, fcinfo: *mut c_void) -> usize {
             })
         })
     }
+}
+
+unsafe extern "C" {
+    fn f2e_check_relation(ck: *mut c_void, rel: *mut c_void, err: *mut SiftErrBuf) -> SiftStatus;
+    fn f2e_check_journal(ck: *mut c_void, rel: *mut c_void, err: *mut SiftErrBuf) -> SiftStatus;
+    fn f2e_check_heap(ck: *mut c_void, rel: *mut c_void, err: *mut SiftErrBuf) -> SiftStatus;
 }

@@ -12,19 +12,13 @@ use sift_f2_wire::key_journal::read::Cache as JrnlShmCache;
 
 use crate::f2::storage::abi::base::{CRelFileLocator, pg_free};
 use crate::f2::storage::common::pg_alloc_cur;
-use crate::f2::storage::root::host::F2rCall;
-use crate::f2::storage::root::journal::prims::{
-    SIFT_JID_NONE, SIFT_JID_NOT_INTEGER, SIFT_JID_OK, journal_attr_bit, sift_f2s3_jrnl_test_add,
-    sift_f2s3_jrnl_visit,
-};
+use crate::f2::storage::root::journal::prims::{sift_f2s3_jrnl_test_add, sift_f2s3_jrnl_visit};
 use crate::guard::run_ffi;
 use crate::host::{sift_lookup_spec_sig, sift_map_key_hash};
 
 const SIFT_KJ_SHM_SLOTS: usize = 256;
 use crate::abi::consts::PG_CACHE_LINE_SIZE;
 use sift_pg_base::abi::consts::DEPENDENCY_NORMAL;
-
-use crate::f2::consts::RELKIND_INDEX;
 
 #[repr(C, align(128))]
 struct SiftJrnlShmSlot {
@@ -125,14 +119,12 @@ pub unsafe extern "C" fn sift_f2s3_jrnl_shm_init_rs(ptr: *mut c_void) {
 
 unsafe fn jrnl_shm_slot(loc: &CRelFileLocator) -> *mut SiftJrnlShmSlot {
     if !JRNL_SHM_TRIED.load(Ordering::Acquire) {
-        let mut c =
-            F2rCall::new().with_u([(size_of::<SiftJrnlShmTable>() + PG_CACHE_LINE_SIZE) as u64]);
-        // SAFETY: op 42 attaches/creates the DSM segment via `sift_dsm_try`.
-        unsafe { c.jt_void(42) };
-        if c.b[0] {
+        let mut raw = ptr::null_mut();
+        let bytes = size_of::<SiftJrnlShmTable>() + PG_CACHE_LINE_SIZE;
+        if unsafe { sift_jrnl_shm(bytes, &mut raw) } {
             JRNL_SHM_TRIED.store(true, Ordering::Release);
-            if !c.p[0].is_null() {
-                JRNL_SHM.store(align_up_64(c.p[0]), Ordering::Release);
+            if !raw.is_null() {
+                JRNL_SHM.store(align_up_64(raw), Ordering::Release);
             }
         }
     }
@@ -147,9 +139,7 @@ unsafe fn jrnl_shm_slot(loc: &CRelFileLocator) -> *mut SiftJrnlShmSlot {
 
 unsafe fn rel_locator(index: *mut c_void, in_rec_out: *mut bool) -> CRelFileLocator {
     if !in_rec_out.is_null() {
-        let mut c = F2rCall::new();
-        unsafe { c.jt_void(51) };
-        unsafe { *in_rec_out = c.b[0] };
+        unsafe { *in_rec_out = crate::pg::externs::sift_r3_host_recovery_in_progress() };
     }
     unsafe {
         let loc = crate::f2::manifest::pg_io::sift_f2_pg_rel_locator(index);
@@ -273,86 +263,49 @@ pub(crate) unsafe fn sift_f2s3_jrnl_shm_inval_rs(loc: *const CRelFileLocator) {
 unsafe fn collect_depend_edges(
     objid: u32,
     dependents: bool,
+    consumer_heap: u32,
     err: *mut SiftErrBuf,
 ) -> Result<(*mut CDependEdge, usize), SiftStatus> {
-    let mut c = F2rCall::new()
-        .with_u([u64::from(objid)])
-        .with_b([dependents]);
-    let st = unsafe { c.jt(63, err) };
+    let mut edges = ptr::null_mut();
+    let mut count = 0;
+    let st = unsafe {
+        sift_jrnl_edges(
+            objid,
+            dependents,
+            consumer_heap,
+            &mut edges,
+            &mut count,
+            err,
+        )
+    };
     if st != SiftStatus::Ok {
         return Err(st);
     }
-    Ok((c.p[0].cast(), c.i[0].max(0) as usize))
+    Ok((edges, count))
+}
+
+pub(crate) unsafe fn has_consumer(
+    origin: u32,
+    heap_oid: u32,
+) -> Result<bool, sift_host::SiftError> {
+    let mut found = false;
+    crate::guard::host_try(|eb| unsafe {
+        sift_jrnl_has_consumer(origin, heap_oid, &mut found, eb)
+    })?;
+    Ok(found)
 }
 
 unsafe fn collect_index_oids(
     heap: *mut c_void,
     err: *mut SiftErrBuf,
 ) -> Result<(*mut u32, usize), SiftStatus> {
-    let mut c = F2rCall::new().with_ptrs([heap]);
-    let st = unsafe { c.jt(64, err) };
+    let mut oids = ptr::null_mut();
+    let mut count = 0;
+    let st = unsafe { sift_jrnl_index_oids(heap, &mut oids, &mut count, err) };
     if st != SiftStatus::Ok {
         return Err(st);
     }
-    Ok((c.p[1].cast(), c.i[0].max(0) as usize))
-}
-
-pub unsafe fn sift_f2s3_jrnl_ident_ops_try(
-    heap: *mut c_void,
-    index: *mut c_void,
-    op: c_int,
-    att: i16,
-    oid_out: *mut u32,
-    att_out: *mut i16,
-    status_out: *mut c_int,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    let mut c = F2rCall::new()
-        .with_ptrs([heap, index])
-        .with_i([i64::from(op), i64::from(att)]);
-    c.u[0] = if oid_out.is_null() {
-        0
-    } else {
-        u64::from(unsafe { *oid_out })
-    };
-    let st = unsafe { c.jt(65, err) };
-    if st != SiftStatus::Ok {
-        return st;
-    }
-    if op == 1 || op == 2 {
-        let valid_att = c.b[0];
-        let int_ok = c.b[1];
-        let nn_ok = c.b[2];
-        let uoid = c.u[0] as u32;
-        if !oid_out.is_null() {
-            unsafe { *oid_out = uoid };
-        }
-        let status = if !valid_att {
-            SIFT_JID_NONE
-        } else if !int_ok {
-            SIFT_JID_NOT_INTEGER
-        } else if op == 1 && !nn_ok {
-            SIFT_JID_NONE
-        } else if uoid != 0 {
-            SIFT_JID_OK
-        } else {
-            SIFT_JID_NONE
-        };
-        if !status_out.is_null() {
-            unsafe { *status_out = status };
-        }
-    } else {
-        if !oid_out.is_null() {
-            unsafe { *oid_out = c.u[0] as u32 };
-        }
-        if !att_out.is_null() {
-            unsafe { *att_out = c.i[2] as i16 };
-        }
-        if !status_out.is_null() {
-            unsafe { *status_out = c.i[3] as c_int };
-        }
-    }
-    SiftStatus::Ok
+    Ok((oids, count))
 }
 
 pub unsafe fn sift_f2s3_jrnl_sole_unique_cands_try(
@@ -392,19 +345,15 @@ pub unsafe fn sift_f2s3_jrnl_sole_unique_cands_try(
         let mut nc: usize = 0;
         for i in 0..nmax {
             let ioid = *raw_oids.add(i);
-            let mut c = F2rCall::new()
-                .with_ptrs([heap])
-                .with_i([5])
-                .with_u([u64::from(ioid)]);
-            let st = c.jt(65, err);
+            let mut att = 0;
+            let st = sift_jrnl_unique_att(heap, ioid, &mut att, err);
             if st != SiftStatus::Ok {
                 if !raw_oids.is_null() {
                     pg_free(raw_oids.cast());
                 }
                 return st;
             }
-            let att = c.i[2] as i16;
-            if c.b[0] {
+            if att != 0 {
                 *atts.add(nc) = att;
                 *coids.add(nc) = ioid;
                 nc += 1;
@@ -428,13 +377,8 @@ pub unsafe fn sift_f2s3_jrnl_consumer_key_try(
 ) -> SiftStatus {
     unsafe {
         *att_out = 0;
-        let mut mc = F2rCall::new().with_ptrs([heap]).with_i([6]);
-        let st = mc.jt(65, err);
-        if st != SiftStatus::Ok {
-            return st;
-        }
-        let heap_oid = mc.u[0] as u32;
-        let (edges, ne) = match collect_depend_edges(journal_oid, true, err) {
+        let heap_oid = sift_pg_col::pg_prim::sift_cpg_rel_oid(heap);
+        let (edges, ne) = match collect_depend_edges(journal_oid, true, heap_oid, err) {
             Ok(v) => v,
             Err(st) => return st,
         };
@@ -442,21 +386,7 @@ pub unsafe fn sift_f2s3_jrnl_consumer_key_try(
         let mut conflict = false;
         for i in 0..ne {
             let e = *edges.add(i);
-            let mut cc = F2rCall::new()
-                .with_ptrs([(&raw const e).cast_mut().cast()])
-                .with_u([u64::from(heap_oid)]);
-            cc.i[0] = 7;
-            let st = cc.jt(65, err);
-            if st != SiftStatus::Ok {
-                if !edges.is_null() {
-                    pg_free(edges.cast());
-                }
-                return st;
-            }
-            if !cc.b[0] {
-                continue;
-            }
-            let (cedges, nce) = match collect_depend_edges(e.rel, false, err) {
+            let (cedges, nce) = match collect_depend_edges(e.rel, false, 0, err) {
                 Ok(v) => v,
                 Err(st) => {
                     if !edges.is_null() {
@@ -474,10 +404,8 @@ pub unsafe fn sift_f2s3_jrnl_consumer_key_try(
                 {
                     continue;
                 }
-                let mut ic = F2rCall::new()
-                    .with_i([8])
-                    .with_u([u64::from(ce.rel), u64::from(heap_oid)]);
-                let st = ic.jt(65, err);
+                let mut att = 0;
+                let st = sift_jrnl_consumer_att(ce.rel, heap_oid, &mut att, err);
                 if st != SiftStatus::Ok {
                     if !cedges.is_null() {
                         pg_free(cedges.cast());
@@ -487,8 +415,7 @@ pub unsafe fn sift_f2s3_jrnl_consumer_key_try(
                     }
                     return st;
                 }
-                let att = ic.i[2] as i16;
-                if ic.i[1] as c_char != RELKIND_INDEX as c_char || !ic.b[0] || att == 0 {
+                if att == 0 {
                     continue;
                 }
                 if found == 0 {
@@ -520,28 +447,25 @@ pub unsafe fn sift_f2s3_jrnl_check_drop_nn_try(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        let mut oc = F2rCall::new().with_i([9]).with_u([u64::from(heap_oid)]);
-        let st = oc.jt(65, err);
+        let mut heap = ptr::null_mut();
+        let st = sift_jrnl_heap_open(heap_oid, &mut heap, err);
         if st != SiftStatus::Ok {
             return st;
         }
-        let heap = oc.p[0];
         let res = (|| -> Result<(), SiftStatus> {
             let (oids, noids) = collect_index_oids(heap, err)?;
             for i in 0..noids {
                 let ioid = *oids.add(i);
-                let mut uc = F2rCall::new()
-                    .with_i([8])
-                    .with_u([u64::from(ioid), u64::from(heap_oid)]);
-                let st = uc.jt(65, err);
+                let mut key = 0;
+                let st = sift_jrnl_key_att(ioid, &mut key, err);
                 if st != SiftStatus::Ok {
                     pg_free(oids.cast());
                     return Err(st);
                 }
-                if uc.i[2] as i16 != att {
+                if key != att {
                     continue;
                 }
-                let (edges, ne) = match collect_depend_edges(ioid, true, err) {
+                let (edges, ne) = match collect_depend_edges(ioid, true, 0, err) {
                     Ok(v) => v,
                     Err(st) => {
                         pg_free(oids.cast());
@@ -553,12 +477,7 @@ pub unsafe fn sift_f2s3_jrnl_check_drop_nn_try(
                     if e.deptype != DEPENDENCY_NORMAL || e.other_subid != 0 || e.rel_subid != 0 {
                         continue;
                     }
-                    let mut dc = F2rCall::new()
-                        .with_ptrs([heap])
-                        .with_u([u64::from(e.rel), u64::from(heap_oid)]);
-                    dc.i[0] = 10;
-                    dc.i[1] = i64::from(att);
-                    let st = dc.jt(65, err);
+                    let st = sift_jrnl_check_dependency(heap, e.rel, att, err);
                     if st != SiftStatus::Ok {
                         pg_free(edges.cast());
                         pg_free(oids.cast());
@@ -574,8 +493,7 @@ pub unsafe fn sift_f2s3_jrnl_check_drop_nn_try(
             }
             Ok(())
         })();
-        let mut cc = F2rCall::new().with_i([11]).with_ptrs([heap]);
-        cc.jt_void(65);
+        sift_jrnl_heap_close(heap);
         match res {
             Ok(()) => SiftStatus::Ok,
             Err(st) => st,
@@ -598,7 +516,7 @@ pub unsafe fn sift_f2s3_jrnl_discover_specs_try(
     unsafe {
         *n_out = 0;
         *ovf_out = false;
-        let (edges, ne) = match collect_depend_edges(index_oid, true, err) {
+        let (edges, ne) = match collect_depend_edges(index_oid, true, 0, err) {
             Ok(v) => v,
             Err(st) => return st,
         };
@@ -608,24 +526,17 @@ pub unsafe fn sift_f2s3_jrnl_discover_specs_try(
             if e.deptype != DEPENDENCY_NORMAL || e.other_subid != 0 || e.rel_subid != 0 {
                 continue;
             }
-            let mut sc = F2rCall::new()
-                .with_i([12])
-                .with_ptrs([heap])
-                .with_u([u64::from(e.rel)]);
-            let st = sc.jt(65, err);
+            let (mut lk, mut k0, mut k1, mut valid) = (0, 0, 0, false);
+            let st = sift_jrnl_lookup_spec(
+                heap, e.rel, &mut lk, &mut k0, &mut k1, &mut valid, ovf_out, err,
+            );
             if st != SiftStatus::Ok {
                 if !edges.is_null() {
                     pg_free(edges.cast());
                 }
                 return st;
             }
-            if sc.b[1] {
-                *ovf_out = true;
-            }
-            if sc.b[0] {
-                let lk = sc.i[1] as i16;
-                let k0 = sc.i[2] as i16;
-                let k1 = sc.i[3] as i16;
+            if valid {
                 if n < max_out {
                     *lk_out.add(n as usize) = lk;
                     *k0_out.add(n as usize) = k0;
@@ -668,16 +579,21 @@ unsafe fn tuple_map_hash_one(
         if atts[i] == 0 {
             continue;
         }
-        let mut c = F2rCall::new()
-            .with_ptrs([
+        let st = unsafe {
+            sift_jrnl_tuple_text(
                 heap,
                 index,
                 tup,
-                values.cast_mut(),
-                isnull.cast_mut().cast(),
-            ])
-            .with_i([i64::from(atts[i])]);
-        let st = unsafe { c.jt(69, err) };
+                values,
+                isnull,
+                atts[i],
+                &mut ptrs[i],
+                &mut lens[i],
+                &mut detoast[i],
+                covered_out,
+                err,
+            )
+        };
         if st != SiftStatus::Ok {
             for p in detoast {
                 if !p.is_null() {
@@ -686,16 +602,10 @@ unsafe fn tuple_map_hash_one(
             }
             return Err(st);
         }
-        if !c.b[0] {
-            if !c.b[1] && !covered_out.is_null() {
-                unsafe { *covered_out = false };
-            }
+        if ptrs[i].is_null() {
             ok = false;
             break;
         }
-        ptrs[i] = c.p[5].cast();
-        lens[i] = c.u[0] as u32;
-        detoast[i] = c.p[6];
     }
     if ok {
         unsafe {
@@ -747,75 +657,6 @@ pub unsafe fn sift_f2s3_jrnl_tuple_map_hash_try(
     }
 }
 
-pub unsafe fn sift_f2s3_jrnl_ended_keys_try(
-    heap: *mut c_void,
-    old: *mut c_void,
-    repl: *mut c_void,
-    att: i16,
-    attrs: u64,
-    old_null: *mut bool,
-    old_ok: *mut bool,
-    old_k: *mut i64,
-    new_null: *mut bool,
-    new_ok: *mut bool,
-    new_k: *mut i64,
-    tid_out: *mut u64,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
-        *old_null = false;
-        *old_ok = false;
-        *new_null = false;
-        *new_ok = false;
-        let mut c = F2rCall::new()
-            .with_ptrs([heap, old, repl])
-            .with_i([i64::from(att)])
-            .with_b([!repl.is_null() && (attrs & journal_attr_bit(att)) != 0]);
-        let st = c.jt(71, err);
-        if st != SiftStatus::Ok {
-            return st;
-        }
-        *old_null = c.b[0];
-        *old_ok = c.b[1];
-        *old_k = c.i[1];
-        *new_null = c.b[2];
-        *new_ok = c.b[3];
-        *new_k = c.i[2];
-        *tid_out = c.u[0];
-        SiftStatus::Ok
-    }
-}
-
-pub unsafe fn sift_f2s3_jrnl_added_extract_try(
-    heap: *mut c_void,
-    index: *mut c_void,
-    values: *const c_void,
-    isnull: *const bool,
-    heap_tid: *const c_void,
-    key_att: i16,
-    has_key: *mut bool,
-    key_out: *mut i64,
-    tid_out: *mut u64,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    let mut c = F2rCall::new();
-    c.set_ptrs(&[
-        heap,
-        index,
-        values.cast_mut(),
-        isnull.cast_mut().cast(),
-        heap_tid.cast_mut(),
-    ]);
-    c.i[0] = i64::from(key_att);
-    let st = unsafe { c.jt(72, err) };
-    unsafe {
-        *has_key = c.b[0];
-        *key_out = c.i[1];
-        *tid_out = c.u[0];
-    }
-    st
-}
-
 pub unsafe fn sift_f2s3_jrnl_heap_fetch_map_try(
     heap: *mut c_void,
     heap_tid: *const c_void,
@@ -831,17 +672,20 @@ pub unsafe fn sift_f2s3_jrnl_heap_fetch_map_try(
         *fetch_ok_out = false;
         sift_f2s3_jrnl_test_add(1, 1);
         let mut tup_buf = [0u64; 8];
-        let mut c =
-            F2rCall::new().with_ptrs([heap, heap_tid.cast_mut(), tup_buf.as_mut_ptr().cast()]);
-        let st = c.jt(70, err);
+        let mut buf = 0;
+        let st = sift_jrnl_fetch(
+            heap,
+            heap_tid,
+            tup_buf.as_mut_ptr().cast(),
+            &mut buf,
+            fetch_ok_out,
+            err,
+        );
         if st != SiftStatus::Ok {
             return st;
         }
-        let buf = c.i[0];
-        let fetched = c.b[0];
-        *fetch_ok_out = fetched;
         let mut out_st = SiftStatus::Ok;
-        if fetched {
+        if *fetch_ok_out {
             for i in start_i..nspecs {
                 let mut h = 0i64;
                 match tuple_map_hash_one(
@@ -867,9 +711,111 @@ pub unsafe fn sift_f2s3_jrnl_heap_fetch_map_try(
             }
         }
         if buf != 0 {
-            let mut rc = F2rCall::new().with_i([buf]).with_b([true]);
-            rc.jt_void(70);
+            sift_jrnl_release(buf);
         }
         out_st
     }
+}
+
+unsafe extern "C" {
+    fn sift_jrnl_shm(bytes: usize, out: *mut *mut c_void) -> bool;
+    fn sift_jrnl_edges(
+        objid: u32,
+        dependents: bool,
+        consumer_heap: u32,
+        out: *mut *mut CDependEdge,
+        count: *mut usize,
+        err: *mut SiftErrBuf,
+    ) -> SiftStatus;
+    pub(crate) fn sift_jrnl_index_oids(
+        heap: *mut c_void,
+        out: *mut *mut u32,
+        count: *mut usize,
+        err: *mut SiftErrBuf,
+    ) -> SiftStatus;
+    fn sift_jrnl_has_consumer(
+        origin: u32,
+        heap_oid: u32,
+        found: *mut bool,
+        err: *mut SiftErrBuf,
+    ) -> SiftStatus;
+    fn sift_jrnl_unique_att(
+        heap: *mut c_void,
+        index: u32,
+        att: *mut i16,
+        err: *mut SiftErrBuf,
+    ) -> SiftStatus;
+    fn sift_jrnl_consumer_att(
+        index: u32,
+        heap: u32,
+        att: *mut i16,
+        err: *mut SiftErrBuf,
+    ) -> SiftStatus;
+    fn sift_jrnl_heap_open(oid: u32, out: *mut *mut c_void, err: *mut SiftErrBuf) -> SiftStatus;
+    fn sift_jrnl_heap_close(heap: *mut c_void);
+    fn sift_jrnl_key_att(index: u32, att: *mut i16, err: *mut SiftErrBuf) -> SiftStatus;
+    fn sift_jrnl_check_dependency(
+        heap: *mut c_void,
+        oid: u32,
+        att: i16,
+        err: *mut SiftErrBuf,
+    ) -> SiftStatus;
+    fn sift_jrnl_lookup_spec(
+        heap: *mut c_void,
+        oid: u32,
+        lk: *mut i16,
+        k0: *mut i16,
+        k1: *mut i16,
+        valid: *mut bool,
+        overflow: *mut bool,
+        err: *mut SiftErrBuf,
+    ) -> SiftStatus;
+    fn sift_jrnl_tuple_text(
+        heap: *mut c_void,
+        index: *mut c_void,
+        tup: *mut c_void,
+        values: *const c_void,
+        isnull: *const bool,
+        att: i16,
+        data: *mut *const c_char,
+        len: *mut u32,
+        owned: *mut *mut c_void,
+        covered: *mut bool,
+        err: *mut SiftErrBuf,
+    ) -> SiftStatus;
+    pub fn sift_f2s3_jrnl_ended_keys_try(
+        heap: *mut c_void,
+        old: *mut c_void,
+        repl: *mut c_void,
+        att: i16,
+        attrs: u64,
+        old_null: *mut bool,
+        old_ok: *mut bool,
+        old_k: *mut i64,
+        new_null: *mut bool,
+        new_ok: *mut bool,
+        new_k: *mut i64,
+        tid_out: *mut u64,
+        err: *mut SiftErrBuf,
+    ) -> SiftStatus;
+    pub fn sift_f2s3_jrnl_added_extract(
+        heap: *mut c_void,
+        index: *mut c_void,
+        values: *const c_void,
+        isnull: *const bool,
+        heap_tid: *const c_void,
+        key_att: i16,
+        has_key: *mut bool,
+        key_out: *mut i64,
+        tid_out: *mut u64,
+    );
+    fn sift_jrnl_fetch(
+        heap: *mut c_void,
+        tid: *const c_void,
+        tup: *mut c_void,
+        buf: *mut c_int,
+        found: *mut bool,
+        err: *mut SiftErrBuf,
+    ) -> SiftStatus;
+    fn sift_jrnl_release(buf: c_int);
 }

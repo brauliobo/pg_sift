@@ -133,7 +133,7 @@ fn close_rel(is_index: bool, rel: *mut c_void, lock: i64) -> Result<(), SiftErro
     Ok(())
 }
 fn cci() -> Result<(), SiftError> {
-    unsafe { pg_leaf!(crate::ks_host::ks_cat_act, 5, 0, 0, 0, ptr::null()) }
+    unsafe { pg_leaf!(crate::ks_host::sift_ks_advance_command) }
 }
 
 fn set_options(index: *mut c_void, renamed: *mut c_void) -> Result<(), SiftError> {

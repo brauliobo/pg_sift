@@ -453,7 +453,6 @@ col/f2/store/store.h
 col/f2/tail_int.h
 col/f2/test_int.h
 col/f2/tid/hash.h
-col/f2/tid/interval.h
 col/f2/tier/cache.bounds.def
 col/f2/tier/cache_int.h
 col/f2/tier/curlabi.h

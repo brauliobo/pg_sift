@@ -7,19 +7,13 @@ use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 
 use crate::host::f2::sift_rs_f2b_journal_floor_changed;
+use crate::{pg_prim::register_box_drop, pg_prim::sift_cpg_mcxt_disarm_drop};
 use crate::{
-    pg_prim::CpgCall, pg_prim::cpg_call, pg_prim::register_box_drop,
-    pg_prim::sift_cpg_mcxt_disarm_drop,
-};
-use crate::{
-    scope::journal::ACCESS_SHARE_LOCK, scope::journal::OP_CONN_KEYS_FREE,
-    scope::journal::OP_CONN_ROWS, scope::journal::OP_DIR_SUMMARY, scope::journal::OP_REFRESH_PRICE,
-    scope::journal::OP_SCOPE_FLOOR_GET, scope::journal::OP_SCOPE_REFRESH_PCT,
-    scope::journal::OP_STALE_CLOSE, scope::journal::OP_STALE_OPEN, scope::journal::SIFT_CONN_OK,
+    scope::journal::ACCESS_SHARE_LOCK, scope::journal::SIFT_CONN_OK,
     scope::journal::SIFT_SCOPE_JOURNALS, scope::journal::ScopeJournals,
     scope::journal::SiftConnKeysC, scope::journal::SiftConnStampC,
     scope::journal::journals_changed, scope::journal::journals_open,
-    scope::journal::sift_cpg_sj_op, scope::journal::take_journals_loop,
+    scope::journal::take_journals_loop,
 };
 
 use crate::host::types::MAINT_HALF;
@@ -61,15 +55,18 @@ pub unsafe fn sift_rs_scope_stale_begin(
 ) -> SiftStatus {
     crate::ffi_guard!(eb, {
         unsafe { *out_st = ptr::null_mut() };
-        let mut oc = CpgCall::default();
-        oc.p[0] = index;
-        cpg_call(sift_cpg_sj_op, OP_STALE_OPEN, &mut oc)?;
-        let n = oc.i[0] as usize;
+        let mut oc_count: i64 = Default::default();
+        let mut oc_heap: *mut c_void = Default::default();
+        let mut oc_snapshot: *mut c_void = Default::default();
+        crate::guard::host_try(|eb| unsafe {
+            super::host_b2::stale_open(index, &mut oc_count, &mut oc_heap, &mut oc_snapshot, eb)
+        })?;
+        let n = oc_count as usize;
         if n == 0 {
             return Ok(());
         }
-        let heap = oc.p[1];
-        let snap = oc.p[2];
+        let heap = oc_heap;
+        let snap = oc_snapshot;
         let mut entries = Vec::with_capacity(n);
         for i in 0..n {
             let mut j = ScopeJournals::empty(index, i as c_int);
@@ -79,15 +76,17 @@ pub unsafe fn sift_rs_scope_stale_begin(
             if journals_open(index, i as c_int, ACCESS_SHARE_LOCK as i64, &mut j)? {
                 let why = take_journals_loop(&j, snap, now.as_mut_ptr())?;
                 vouches = why == SIFT_CONN_OK;
-                let mut rc0 = CpgCall::default();
-                rc0.p[0] = j.rel[0];
-                cpg_call(sift_cpg_sj_op, OP_CONN_ROWS, &mut rc0)?;
-                let mut rsum = rc0.d[0];
+                let mut rc0_rows: f64 = Default::default();
+                crate::guard::host_try(|eb| unsafe {
+                    super::ffi::sift_sc_rows(j.rel[0], &mut rc0_rows, eb)
+                })?;
+                let mut rsum = rc0_rows;
                 if j.n > 1 {
-                    let mut rc2 = CpgCall::default();
-                    rc2.p[0] = j.rel[2];
-                    cpg_call(sift_cpg_sj_op, OP_CONN_ROWS, &mut rc2)?;
-                    rsum += rc2.d[0];
+                    let mut rc2_rows: f64 = Default::default();
+                    crate::guard::host_try(|eb| unsafe {
+                        super::ffi::sift_sc_rows(j.rel[2], &mut rc2_rows, eb)
+                    })?;
+                    rsum += rc2_rows;
                 }
                 members = rsum.max(1.0);
             }
@@ -121,21 +120,32 @@ fn compute_refresh_balance(st: &ScopeStaleState) -> Result<(u64, f64), SiftError
             vouch_mask |= 1u64 << i;
         }
     }
-    let mut dc = CpgCall::default();
-    dc.p[0] = st.index;
-    dc.u[0] = vouch_mask;
-    dc.i[0] = st.entries.len() as i64;
-    cpg_call(sift_cpg_sj_op, OP_DIR_SUMMARY, &mut dc)?;
-    let paid = dc.u[1];
-    let rows = dc.u[2];
-    let entries = dc.u[3];
-    let entry_columns = dc.d[0];
-    let mut pc = CpgCall::default();
-    pc.u[0] = rows;
-    pc.u[1] = entries;
-    pc.d[0] = entry_columns;
-    cpg_call(sift_cpg_sj_op, OP_REFRESH_PRICE, &mut pc)?;
-    Ok((paid, MAINT_HALF * pc.d[1]))
+    let mut dc_paid: u64 = Default::default();
+    let mut dc_rows: u64 = Default::default();
+    let mut dc_entries: u64 = Default::default();
+    let mut dc_columns: f64 = Default::default();
+    crate::guard::host_try(|eb| unsafe {
+        super::host_b2::dir_summary(
+            st.index,
+            st.entries.len() as i64,
+            vouch_mask,
+            &mut dc_paid,
+            &mut dc_rows,
+            &mut dc_entries,
+            &mut dc_columns,
+            &mut Default::default(),
+            eb,
+        )
+    })?;
+    let paid = dc_paid;
+    let rows = dc_rows;
+    let entries = dc_entries;
+    let entry_columns = dc_columns;
+    let mut pc_price: f64 = Default::default();
+    crate::guard::host_try(|eb| unsafe {
+        super::host_b2::refresh_price(rows, entries, entry_columns, &mut pc_price, eb)
+    })?;
+    Ok((paid, MAINT_HALF * pc_price))
 }
 
 /// `sift_scope_refresh_balance` in Rust.
@@ -171,15 +181,26 @@ pub unsafe fn sift_rs_scope_floor_stale(
     crate::ffi_guard!(eb, {
         let st = unsafe { &mut *st_p.cast::<ScopeStaleState>() };
         if st.floored == 0 {
-            let mut dc = CpgCall::default();
-            dc.p[0] = st.index;
-            dc.u[0] = 0;
-            dc.i[0] = st.entries.len() as i64;
-            cpg_call(sift_cpg_sj_op, OP_DIR_SUMMARY, &mut dc)?;
-            let stored = dc.b[0];
-            let mut pct_c = CpgCall::default();
-            cpg_call(sift_cpg_sj_op, OP_SCOPE_REFRESH_PCT, &mut pct_c)?;
-            let pct = pct_c.i[0] as f64;
+            let mut dc_stored: bool = Default::default();
+            crate::guard::host_try(|eb| unsafe {
+                super::host_b2::dir_summary(
+                    st.index,
+                    st.entries.len() as i64,
+                    0,
+                    &mut Default::default(),
+                    &mut Default::default(),
+                    &mut Default::default(),
+                    &mut Default::default(),
+                    &mut dc_stored,
+                    eb,
+                )
+            })?;
+            let stored = dc_stored;
+            let mut pct_c_percent: i64 = Default::default();
+            crate::guard::host_try(|eb| unsafe {
+                super::host_b2::scope_refresh_pct(&mut pct_c_percent, eb)
+            })?;
+            let pct = pct_c_percent as f64;
             let mut stale = false;
             if stored {
                 for (i, e) in st.entries.iter().enumerate() {
@@ -187,11 +208,14 @@ pub unsafe fn sift_rs_scope_floor_stale(
                         continue;
                     }
                     let mut stamp = [SiftConnStampC::default(); SIFT_SCOPE_JOURNALS];
-                    let mut fc = CpgCall::default();
-                    fc.p[0] = st.index;
-                    fc.p[1] = stamp.as_mut_ptr().cast();
-                    fc.i[0] = i as i64;
-                    cpg_call(sift_cpg_sj_op, OP_SCOPE_FLOOR_GET, &mut fc)?;
+                    crate::guard::host_try(|eb| unsafe {
+                        super::host_b2::scope_floor_get(
+                            st.index,
+                            stamp.as_mut_ptr().cast(),
+                            i as i64,
+                            eb,
+                        )
+                    })?;
                     let mut stored_lin = [0u64; SIFT_SCOPE_JOURNALS];
                     let mut live_lin = [0u64; SIFT_SCOPE_JOURNALS];
                     for k in 0..SIFT_SCOPE_JOURNALS {
@@ -226,9 +250,9 @@ pub unsafe fn sift_rs_scope_floor_stale(
                         break;
                     }
                     let many = f64::from(keys.n) >= limit;
-                    let mut kc = CpgCall::default();
-                    kc.p[0] = (&mut keys as *mut SiftConnKeysC).cast();
-                    cpg_call(sift_cpg_sj_op, OP_CONN_KEYS_FREE, &mut kc)?;
+                    crate::guard::host_try(|eb| unsafe {
+                        super::host_b2::conn_keys_free((&mut keys as *mut SiftConnKeysC).cast(), eb)
+                    })?;
                     if many {
                         stale = true;
                         break;
@@ -260,10 +284,7 @@ pub unsafe fn sift_rs_scope_stale_end(st_p: *mut c_void, eb: *mut SiftErrBuf) ->
         }
         let mut st = unsafe { Box::from_raw(st_p.cast::<ScopeStaleState>()) };
         unsafe { sift_cpg_mcxt_disarm_drop(st.drop_slot) };
-        let mut cc = CpgCall::default();
-        cc.p[0] = st.heap;
-        cc.p[1] = st.snap;
-        cpg_call(sift_cpg_sj_op, OP_STALE_CLOSE, &mut cc)?;
+        crate::guard::host_try(|eb| unsafe { super::host_b2::stale_close(st.heap, st.snap, eb) })?;
         for e in &mut st.entries {
             e.j.close()?;
         }

@@ -1,5 +1,4 @@
 //! Rust-owned pack batch commit, page/granule census, and maint SQL helpers
-//! (replaces `op 54`, `op 69`, and heavy C orchestration in `f2_root_pg_dml_maint.c`).
 
 use core::ffi::{c_int, c_void};
 use core::ptr;
@@ -17,7 +16,7 @@ use crate::f2::manifest::mf_rt_read::find_key_ver_inner;
 use crate::f2::manifest::mf_rt_write::manifest_commit_many_inner;
 use crate::f2::manifest::pg_io::{BUFFER_LOCK_SHARE, PgBuf};
 use crate::f2::storage::abi::base::pg_free;
-use crate::f2::storage::root::host::F2rCall;
+
 use crate::f2::storage::root::maint::inspect::sift_f2s3_insp_page_cat_rs;
 use crate::f2::storage::root::maint::pack::{PackCand, PackGroupC, sift_f2s3_pack_match_swap_rs};
 use crate::guard::{host_try, run_ffi};
@@ -43,32 +42,17 @@ impl Drop for PackLocksGuard {
     fn drop(&mut self) {
         for g in (0..self.groups.len()).rev() {
             if self.pl[g] {
-                let mut c = F2rCall::new()
-                    .with_i([3])
-                    .with_ptrs([self.rel])
-                    .with_u([self.groups[g]])
-                    .with_b([true]);
-                unsafe { c.e_void(54) };
+                unsafe { f2e_pack_unlock(self.rel, self.groups[g], true) };
             }
             if self.cl[g] {
-                let mut c = F2rCall::new()
-                    .with_i([3])
-                    .with_ptrs([self.rel])
-                    .with_u([self.groups[g]])
-                    .with_b([false]);
-                unsafe { c.e_void(54) };
+                unsafe { f2e_pack_unlock(self.rel, self.groups[g], false) };
             }
         }
         if self.sl {
-            let mut c = F2rCall::new().with_i([4]).with_ptrs([self.rel]);
-            unsafe { c.e_void(54) };
+            unsafe { f2e_pack_split_unlock(self.rel) };
         }
         if !self.guard.is_null() {
-            let mut c = F2rCall::new()
-                .with_i([5])
-                .with_ptrs([self.guard])
-                .with_b([self.comm]);
-            unsafe { c.e_void(54) };
+            unsafe { f2e_pack_end(self.guard, self.comm) };
         }
     }
 }
@@ -110,10 +94,9 @@ pub(super) unsafe fn pack_commit_batch_rs(
                 items.push(it);
             }
             crate::f2::manifest::mf_rt_owners::require_owners_inner(rel)?;
-            let mut init_c = F2rCall::new().with_i([0]).with_ptrs([rel]).with_b([fp]);
-            init_c.e_res(54)?;
-            let guard_ptr = init_c.p[2];
-            let sl = init_c.b[1];
+            let mut guard_ptr = ptr::null_mut();
+            let mut sl = false;
+            host_try(|eb| f2e_pack_begin(rel, fp, &mut guard_ptr, &mut sl, eb))?;
 
             let mut lg = PackLocksGuard {
                 rel,
@@ -131,22 +114,14 @@ pub(super) unsafe fn pack_commit_batch_rs(
 
             // Acquire compact then change locks in group order
             for g in 0..ngu {
-                let mut lc = F2rCall::new()
-                    .with_i([1])
-                    .with_ptrs([rel])
-                    .with_u([lg.groups[g]])
-                    .with_b([false]);
-                lc.e_res(54)?;
-                lg.cl[g] = lc.b[1];
+                let mut acquired_out = false;
+                host_try(|eb| f2e_pack_lock(rel, lg.groups[g], false, &mut acquired_out, eb))?;
+                lg.cl[g] = acquired_out;
             }
             for g in 0..ngu {
                 if lg.cl[g] {
-                    let mut lc = F2rCall::new()
-                        .with_i([1])
-                        .with_ptrs([rel])
-                        .with_u([lg.groups[g]])
-                        .with_b([true]);
-                    lc.e_res(54)?;
+                    let mut acquired_out = false;
+                    host_try(|eb| f2e_pack_lock(rel, lg.groups[g], true, &mut acquired_out, eb))?;
                     lg.pl[g] = true;
                 }
             }
@@ -240,10 +215,8 @@ pub(super) unsafe fn pack_commit_batch_rs(
                             (end - i) as c_int,
                             &mut blk,
                         )?;
-                        let mut wc = F2rCall::new().with_i([2]);
-                        wc.p[2] = guard_ptr;
-                        wc.u[0] = u64::from(blk);
-                        wc.e_res(54)?;
+
+                        host_try(|eb| f2e_pack_track(guard_ptr, blk, eb))?;
                         for k in i..end {
                             if let Some(ui) = tgts[k] {
                                 upd[ui].header_blk = blk;
@@ -274,11 +247,15 @@ pub(super) unsafe fn pack_commit_batch_rs(
                 }
                 manifest_commit_many_inner(rel, eds.as_ptr(), eds.len() as c_int)?;
                 lg.comm = true;
-                let mut dc = F2rCall::new().with_i([6]).with_ptrs([rel]).with_u([
-                    nupd as u64,
-                    (nrel as u64) + sift_owner_stats.retired.saturating_sub(before_ret),
-                ]);
-                dc.e_res(54)?;
+
+                host_try(|eb| {
+                    f2e_pack_publish(
+                        rel,
+                        nupd as u64,
+                        (nrel as u64) + sift_owner_stats.retired.saturating_sub(before_ret),
+                        eb,
+                    )
+                })?;
             }
             *swapped_out = nupd as c_int;
             Ok(())
@@ -477,4 +454,31 @@ pub(super) unsafe fn insp_col_stats_rs(
             Ok(())
         })
     }
+}
+
+unsafe extern "C" {
+    fn f2e_pack_publish(
+        rel: *mut c_void,
+        updated: u64,
+        retired: u64,
+        err: *mut SiftErrBuf,
+    ) -> SiftStatus;
+    fn f2e_pack_track(guard: *mut c_void, block: u32, err: *mut SiftErrBuf) -> SiftStatus;
+    fn f2e_pack_lock(
+        rel: *mut c_void,
+        group: u64,
+        change: bool,
+        acquired: *mut bool,
+        err: *mut SiftErrBuf,
+    ) -> SiftStatus;
+    fn f2e_pack_begin(
+        rel: *mut c_void,
+        split: bool,
+        guard: *mut *mut c_void,
+        locked: *mut bool,
+        err: *mut SiftErrBuf,
+    ) -> SiftStatus;
+    fn f2e_pack_end(guard: *mut c_void, committed: bool);
+    fn f2e_pack_split_unlock(rel: *mut c_void);
+    fn f2e_pack_unlock(rel: *mut c_void, group: u64, change: bool);
 }

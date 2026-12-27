@@ -36,7 +36,7 @@ use super::prims::{
     sift_f2s3_tail_mf_commit_flag_try, sift_f2s3_tail_mf_leaf_from_try,
     sift_f2s3_tail_mf_parts_bounded_try, sift_f2s3_tail_mf_relist_try,
     sift_f2s3_tail_mf_scopedir_from_try, sift_f2s3_tail_mf_stream_partlist_try,
-    sift_f2s3_tail_misc_try, sift_f2s3_tail_part_open_desc_try, sift_f2s3_tail_visit,
+    sift_f2s3_tail_part_open_desc_try, sift_f2s3_tail_visit,
 };
 
 pub(super) use crate::f2::storage::root::maint::pack::sample_tail_peak as sample_tail;
@@ -473,20 +473,18 @@ pub(super) unsafe fn tail_collect(
                             full = true;
                             break;
                         }
-                        // op 3 = `sift_f2_maint_request(rel, SIFT_MK_COMPACT_PART, part_id, key_lo)`.
-                        let st = unsafe {
-                            sift_f2s3_tail_misc_try(
+                        use crate::f2::storage::compact::exec_core::{
+                            vac_maint_api::SIFT_MK_COMPACT_PART,
+                            vac_req_plan_api::sift_f2_maint_request,
+                        };
+                        unsafe {
+                            sift_f2_maint_request(
                                 rel,
-                                3,
+                                SIFT_MK_COMPACT_PART,
                                 e.part_id,
-                                0,
                                 e.key_lo.as_ptr().cast(),
-                                &mut eb,
                             )
                         };
-                        if st != SiftStatus::Ok {
-                            return Err(err_from_buf(st, &eb));
-                        }
                         if resuming {
                             // SAFETY: `resume` is live.
                             unsafe { (*resume).incomplete = true };

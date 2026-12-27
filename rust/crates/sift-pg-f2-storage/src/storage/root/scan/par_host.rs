@@ -1,5 +1,4 @@
 //! Rust-owned parallel scan streaming, plan building, and morsel orchestration
-//! (replaces `par_*`, `MorselCx`, and `op 90..98` in `f2_root_pg_dml_maint.c`).
 
 use core::ffi::{c_int, c_void};
 use core::mem::{size_of, zeroed};
@@ -30,7 +29,7 @@ use crate::f2::storage::part::prune::time_bounds::{
 };
 use crate::f2::storage::part::pull_prune::sift_f2_time_window_clean_flags;
 use crate::f2::storage::part::vis::sift_vis_part_inserts_settled;
-use crate::f2::storage::root::host::F2rCall;
+
 use crate::f2::storage::root::tail::prims::{
     sift_f2s3_chk_mcxt_switch, sift_f2s3_tail_mcxt_bytes, sift_f2s3_tail_mcxt_current,
 };
@@ -108,12 +107,17 @@ unsafe fn par_emit_rs(s: &mut CPlanStream, page: &CSiftParPlan) -> Result<(), Si
     let res = (|| {
         let alloc = unsafe { sift_f2s3_tail_mcxt_bytes(s.cx, true) };
         par_charge_rs(s, alloc)?;
-        let mut c = F2rCall::new().with_i([1]).with_ptrs([
-            s.emit.cast_mut(),
-            s.arg,
-            ptr::from_ref(page).cast_mut().cast(),
-        ]);
-        unsafe { c.e_res(93) }
+
+        unsafe {
+            host_try(|eb| {
+                f2e_stream_emit(
+                    s.emit.cast_mut(),
+                    s.arg,
+                    ptr::from_ref(page).cast_mut().cast(),
+                    eb,
+                )
+            })
+        }
     })();
     unsafe { sift_f2s3_chk_mcxt_switch(old) };
     res
@@ -217,11 +221,15 @@ where
         ));
     }
     let caller = unsafe { sift_f2s3_tail_mcxt_current() };
-    let mut mc = F2rCall::new().with_i([0]).with_ptrs([rel, caller]);
-    unsafe { mc.e_res(93) }?;
-    let scx = mc.p[2];
-    let part_cx = mc.p[3];
-    let in_rec = mc.b[0];
+    let mut scx = ptr::null_mut();
+    let mut part_out = ptr::null_mut();
+    let mut recovery_out = false;
+    unsafe {
+        host_try(|eb| f2e_stream_begin(caller, &mut scx, &mut part_out, &mut recovery_out, eb))
+    }?;
+
+    let part_cx = part_out;
+    let in_rec = recovery_out;
     let _mg = ParMcxtGuard { caller, scx };
     unsafe { sift_f2s3_chk_mcxt_switch(scx) };
 
@@ -275,21 +283,28 @@ where
         }
         let mut tv = CSiftPartTailView::none(false);
         part_tail_read_captured_inner(rel, e, ver, &mut tv)?;
-        let mut vc = F2rCall::new()
-            .with_i([4])
-            .with_b([has_match])
-            .with_ptrs([(&raw const tv).cast_mut().cast()]);
-        unsafe { vc.e_void(93) };
+
+        unsafe { f2e_stream_note((&raw const tv).cast_mut().cast(), has_match) };
 
         stream.cd_view_off = 0;
         if tv.has_col_delta && (tv.col_delta.flags & SIFT_CDLA_INDEXED_DIR) != 0 {
-            let mut dc = F2rCall::new()
-                .with_i([3])
-                .with_ptrs([rel, (&raw const tv).cast_mut().cast()])
-                .with_u([e.part_id, ver]);
-            unsafe { dc.e_res(93) }?;
-            let clen = dc.u[2] as u32;
-            let cdata = dc.p[2];
+            let mut data_out = ptr::null_mut();
+            let mut clen = 0;
+            unsafe {
+                host_try(|eb| {
+                    f2e_stream_delta(
+                        rel,
+                        (&raw const tv).cast_mut().cast(),
+                        e.part_id as u32,
+                        ver,
+                        &mut data_out,
+                        &mut clen,
+                        eb,
+                    )
+                })
+            }?;
+
+            let cdata = data_out;
             if clen > 0 && !cdata.is_null() {
                 stream.cd_view_off = stream.cdview_len;
                 stream.cdview_len = stream.cdview_len.wrapping_add(clen);
@@ -366,28 +381,31 @@ pub(super) unsafe fn par_stream_parts_rs(
                 arg,
                 !match_fn.is_null(),
                 |e| {
-                    let mut c = F2rCall::new().with_i([2]).with_b([true]).with_ptrs([
-                        match_fn.cast_mut(),
-                        ptr::from_ref(e).cast_mut().cast(),
-                        state,
-                    ]);
-                    c.e_res(93)?;
-                    Ok(c.b[1])
+                    let mut matched_out = false;
+                    host_try(|eb| {
+                        f2e_stream_match(
+                            match_fn.cast_mut(),
+                            ptr::from_ref(e).cast_mut().cast(),
+                            state,
+                            &mut matched_out,
+                            eb,
+                        )
+                    })?;
+                    Ok(matched_out)
                 },
                 |stream, e, tv, ver, d| {
-                    let mut c = F2rCall::new()
-                        .with_i([2])
-                        .with_b([false])
-                        .with_ptrs([
+                    host_try(|eb| {
+                        f2e_stream_visit(
                             visit.cast_mut(),
                             state,
                             ptr::from_mut(stream).cast(),
                             ptr::from_ref(e).cast_mut().cast(),
                             ptr::from_ref(tv).cast_mut().cast(),
+                            ver,
                             d.map_or(ptr::null_mut(), |x| ptr::from_ref(x).cast_mut().cast()),
-                        ])
-                        .with_u([ver]);
-                    c.e_res(93)
+                            eb,
+                        )
+                    })
                 },
             )?;
             *peak_out = peak;
@@ -516,11 +534,18 @@ impl ParPlanAcc {
         } else if !self.shared_si.is_null() && tv.ncd_entries > 0 {
             if self.last_cd_off == 0 || self.last_cd_part_id != e.part_id {
                 self.last_cd_part_id = e.part_id;
-                let mut ac = F2rCall::new()
-                    .with_i([4])
-                    .with_ptrs([self.shared_si, ptr::from_ref(tv).cast_mut().cast()]);
-                unsafe { ac.e_res(94) }?;
-                self.last_cd_off = ac.u[0] as u32;
+                let mut offset_out = 0;
+                unsafe {
+                    host_try(|eb| {
+                        f2e_parallel_append(
+                            self.shared_si,
+                            ptr::from_ref(tv).cast_mut().cast(),
+                            &mut offset_out,
+                            eb,
+                        )
+                    })
+                }?;
+                self.last_cd_off = offset_out;
             }
             r.cd_view_off = self.last_cd_off;
         }
@@ -559,18 +584,24 @@ impl ParPlanAcc {
         if desc.ngranules != 0 && self.npreds == 0 && !self.union_keys {
             return unsafe { self.add_span(&mut r, 0, desc.ngranules) };
         }
-        let mut sc = F2rCall::new()
-            .with_i([1])
-            .with_ptrs([
-                rel,
-                self.scan_s,
-                self.f.cast_mut(),
-                ptr::from_ref(desc).cast_mut().cast(),
-            ])
-            .with_u([e.part_id]);
-        unsafe { sc.e_res(94) }?;
-        let nspans = sc.i[1].max(0) as usize;
-        let items: *const [u32; 2] = sc.p[4].cast();
+        let mut count_out = 0;
+        let mut items_out = ptr::null_mut();
+        unsafe {
+            host_try(|eb| {
+                f2e_parallel_spans(
+                    rel,
+                    self.scan_s,
+                    self.f.cast_mut(),
+                    ptr::from_ref(desc).cast_mut().cast(),
+                    e.part_id as u32,
+                    &mut count_out,
+                    &mut items_out,
+                    eb,
+                )
+            })
+        }?;
+        let nspans = count_out.max(0) as usize;
+        let items: *const [u32; 2] = items_out.cast();
         let res = (|| {
             for &sp in unsafe { sift_pg_base::guard::opt_slice(items, nspans) } {
                 unsafe { self.add_span(&mut r, sp[0], sp[1])? };
@@ -633,60 +664,73 @@ pub(super) unsafe fn par_plan_build_rs(
                 cdview: ptr::null_mut(),
                 cdview_bytes: 0,
             };
-            let mut pc = F2rCall::new().with_i([0]).with_ptrs([scan]);
-            pc.e_res(94)?;
-            if !pc.b[0] {
+            let mut prepared = PreparedScan::default();
+            host_try(|eb| f2e_parallel_prepare(scan, &mut prepared, eb))?;
+            let PreparedScan {
+                irel,
+                snap,
+                scan_s,
+                f,
+                router,
+                possible,
+                union_keys,
+                npreds,
+                heard_xmin,
+                recovery,
+                ..
+            } = prepared;
+            if !possible {
                 return Ok(());
             }
-            let irel = pc.p[1];
-            let snap = pc.p[2];
-            let scan_s = pc.p[3];
-            let f = pc.p[4];
-            let router = pc.p[5];
-            let in_rec = pc.b[3];
-            if !in_rec && sift_stage_has_pending(irel) {
+
+            if !recovery && sift_stage_has_pending(irel) {
                 host_try(|eb| sift_r3_stage_flush(irel, eb))?;
             }
             let mut ns: c_int = 0;
             let mut staged: *mut u64 = ptr::null_mut();
             host_try(|eb| sift_r3_stage_dead(irel, snap, &mut ns, &mut staged, eb))?;
             let mut units: Vec<CollectedUnit> = Vec::new();
-            let mut wc = F2rCall::new();
-            wc.i[0] = 2;
-            wc.p[0] = irel;
-            wc.p[1] = scan_s;
-            wc.p[2] = snap;
-            wc.p[3] = staged.cast();
-            wc.i[1] = i64::from(ns);
-            wc.p[4] = collect_unit_cb as *mut c_void;
-            wc.p[5] = (&raw mut units).cast();
-            wc.u[0] = SIFT_PAR_VIEW_MAGIC;
-            let wr = wc.e_res(94);
+            let mut shared_si = ptr::null_mut();
+            let wr = host_try(|eb| {
+                f2e_parallel_units(
+                    irel,
+                    scan_s,
+                    snap,
+                    staged,
+                    ns,
+                    collect_unit_cb,
+                    (&raw mut units).cast(),
+                    SIFT_PAR_VIEW_MAGIC,
+                    &mut shared_si,
+                    eb,
+                )
+            });
             if !staged.is_null() {
                 pg_free(staged.cast());
             }
             wr?;
-            let shared_si = wc.p[6];
+
             let mut acc = ParPlanAcc {
                 refs: Vec::with_capacity(units.len().max(16)),
                 stream: ptr::null_mut(),
                 shared_si,
                 last_cd_part_id: 0,
                 last_cd_off: 0,
-                heard_xmin: pc.u[0],
+                heard_xmin,
                 f,
                 scan_s,
-                npreds: pc.i[1] as i32,
-                union_keys: pc.b[1],
+                npreds,
+                union_keys,
                 router,
             };
             for u in &units {
                 acc.plan_unit(irel, &u.e, &u.tv, u.ver, u.d.as_ref())?;
             }
-            let mut fc = F2rCall::new().with_i([5]).with_ptrs([shared_si]);
-            fc.e_res(94)?;
-            out.staged_dead = fc.p[1].cast();
-            out.nstaged = fc.u[0] as u32;
+            let mut data_out = ptr::null_mut();
+            let mut words = 0;
+            host_try(|eb| f2e_parallel_finish(shared_si, &mut data_out, &mut words, eb))?;
+            out.staged_dead = data_out.cast();
+            out.nstaged = words;
             if !acc.refs.is_empty() {
                 let bytes = acc.refs.len() * size_of::<CSiftParPartRef>();
                 let dst: *mut c_void = pg_alloc_cur(bytes, false)?.cast();
@@ -710,31 +754,39 @@ pub(super) unsafe fn par_plan_stream_rs(
 ) -> SiftStatus {
     unsafe {
         run_ffi(err, || {
-            let mut pc = F2rCall::new().with_i([0]).with_ptrs([scan]);
-            pc.e_res(94)?;
-            if !pc.b[0] {
+            let mut prepared = PreparedScan::default();
+            host_try(|eb| f2e_parallel_prepare(scan, &mut prepared, eb))?;
+            let PreparedScan {
+                irel,
+                snap,
+                scan_s,
+                f,
+                router,
+                possible,
+                union_keys,
+                npreds,
+                heard_xmin,
+                keys,
+                time,
+                survey,
+                ..
+            } = prepared;
+            if !possible {
                 *peak_out = 0;
                 return Ok(());
             }
-            let irel = pc.p[1];
-            let snap = pc.p[2];
-            let scan_s = pc.p[3];
-            let f = pc.p[4];
-            let router = pc.p[5];
-            let keys = pc.p[6];
-            let time = pc.p[7];
-            let survey = pc.b[2];
+
             let mut acc = ParPlanAcc {
                 refs: Vec::new(),
                 stream: ptr::null_mut(),
                 shared_si: ptr::null_mut(),
                 last_cd_part_id: 0,
                 last_cd_off: 0,
-                heard_xmin: pc.u[0],
+                heard_xmin,
                 f,
                 scan_s,
-                npreds: pc.i[1] as i32,
-                union_keys: pc.b[1],
+                npreds,
+                union_keys,
                 router,
             };
             let min_bytes = super::par::sift_f2_plan_window();
@@ -771,17 +823,21 @@ pub(super) unsafe fn par_plan_stream_rs(
                     } else if survey {
                         return Ok(());
                     }
-                    let mut wc = F2rCall::new().with_i([3]).with_ptrs([
-                        irel,
-                        scan_s,
-                        ptr::from_ref(e).cast_mut().cast(),
-                        ptr::from_ref(tv).cast_mut().cast(),
-                    ]);
-                    if let Some(desc) = d {
-                        wc.p[4] = ptr::from_ref(desc).cast_mut().cast();
-                    }
-                    wc.e_res(94)?;
-                    if !wc.b[0] {
+                    let mut wanted = false;
+                    host_try(|eb| {
+                        f2e_parallel_wanted(
+                            irel,
+                            scan_s,
+                            ptr::from_ref(e).cast_mut().cast(),
+                            ptr::from_ref(tv).cast_mut().cast(),
+                            d.map_or(ptr::null_mut(), |desc| {
+                                ptr::from_ref(desc).cast_mut().cast()
+                            }),
+                            &mut wanted,
+                            eb,
+                        )
+                    })?;
+                    if !wanted {
                         return Ok(());
                     }
                     acc.stream = ptr::from_mut(stream);
@@ -793,3 +849,5 @@ pub(super) unsafe fn par_plan_stream_rs(
         })
     }
 }
+
+use super::parallel_ffi::*;

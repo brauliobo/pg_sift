@@ -1,5 +1,3 @@
-//! Thin `F2rCall` opcode wrappers for `f2_root_maint_ffi` (`maint`, `pack`, `inspect`).
-
 use core::ffi::{c_int, c_void};
 
 use sift_abi::ffi::CByteRange;
@@ -11,13 +9,11 @@ use crate::f2::storage::abi::structs::{CSiftPart, CSiftPartDesc, CSiftPartitionE
 use crate::f2::storage::compact::exec_core::vac_maint_api::{
     sift_f2_step_budget, sift_maint_step_spent,
 };
-use crate::f2::storage::root::host::F2rCall;
+
 use crate::f2::storage::root::maint::inspect::{
     CInspFastMeta, CInspRelInfo, CInspScopeLens, CInspSecInfo,
 };
 use crate::f2::storage::root::maint::pack::{PackCand, PackGroupC};
-
-// ---- maint ops (40..50) ----
 
 pub(super) unsafe fn sift_f2s3_maint_gran_meta_try(
     rel: *mut c_void,
@@ -106,40 +102,26 @@ pub(super) unsafe fn sift_f2s3_maint_seg_corrupt_try(
     }
 }
 
-pub(super) unsafe fn sift_f2s3_maint_check_step_try(
-    ck: *mut c_void,
-    rel: *mut c_void,
-    which: c_int,
-    ok_out: *mut bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    let mut c = F2rCall::new()
-        .with_ptrs([ck, rel])
-        .with_i([i64::from(which)]);
-    let st = unsafe { c.e(43, err) };
-    unsafe { *ok_out = c.b[0] };
-    st
-}
-
 pub(super) unsafe fn sift_f2s3_maint_check_open_try(
     indexoid: u32,
     errctx_buf: *mut c_void,
     index_out: *mut *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut c = F2rCall::new().with_i([0, 4]).with_u([u64::from(indexoid)]);
-    c.p[2] = errctx_buf;
-    let st = unsafe { c.e(49, err) };
-    unsafe { *index_out = c.p[1] };
-    st
+    unsafe {
+        f2e_diagnostic_open(
+            core::ptr::null_mut(),
+            indexoid,
+            errctx_buf,
+            index_out,
+            &mut false,
+            err,
+        )
+    }
 }
 
 pub(super) unsafe fn sift_f2s3_maint_check_close(index: *mut c_void, errctx_buf: *mut c_void) {
-    let mut c = F2rCall::new()
-        .with_i([3])
-        .with_ptrs([index, errctx_buf])
-        .with_b([true]);
-    unsafe { c.e_void(49) };
+    unsafe { f2e_close(index, true, errctx_buf) };
 }
 
 pub(super) unsafe fn sift_f2s3_maint_leaves_begin_try(
@@ -150,19 +132,20 @@ pub(super) unsafe fn sift_f2s3_maint_leaves_begin_try(
 ) -> SiftStatus {
     unsafe {
         crate::guard::run_ffi(err, || {
-            let mut oc = F2rCall::new().with_i([0]).with_ptrs([fcinfo]);
-            oc.e_res(49)?;
-            let idx = oc.p[1];
-            let mut sc = F2rCall::new().with_i([2]).with_ptrs([fcinfo]);
-            if let Err(e) = sc.e_res(49) {
-                let mut cc = F2rCall::new().with_i([3]).with_ptrs([idx]).with_b([true]);
-                cc.e_void(49);
+            let mut idx = core::ptr::null_mut();
+            let mut blocks_out = 0;
+            crate::guard::host_try(|eb| f2e_open(fcinfo, 0, &mut idx, &mut blocks_out, eb))?;
+
+            let mut result_out = core::ptr::null_mut();
+            if let Err(e) = crate::guard::host_try(|eb| f2e_srf(fcinfo, 0, &mut result_out, eb)) {
+                f2e_close(idx, true, core::ptr::null_mut());
                 return Err(e);
             }
-            let mut nc = F2rCall::new().with_i([4]).with_ptrs([idx]);
-            nc.e_res(49)?;
+
+            let mut simd = core::ptr::null();
+            crate::guard::host_try(|eb| f2e_schema(idx, ncols_out, &mut simd, eb))?;
             *index_out = idx;
-            *ncols_out = nc.i[1] as c_int;
+
             Ok(())
         })
     }
@@ -206,8 +189,6 @@ pub(super) unsafe fn sift_f2s3_maint_verify_try(
 ) -> SiftStatus {
     unsafe { super::maint_sql::maint_verify_rs(fcinfo, err) }
 }
-
-// ---- pack ops (51..58) ----
 
 pub(super) unsafe fn sift_f2s3_pack_due_try(
     rel: *mut c_void,
@@ -300,18 +281,6 @@ pub(super) unsafe fn sift_f2s3_pack_step_spent(budget: u64) -> bool {
     sift_maint_step_spent(budget)
 }
 
-pub(super) unsafe fn sift_f2s3_pack_stage_pace_try(
-    first: c_int,
-    nbins: c_int,
-    after_bins: bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    let mut c = F2rCall::new()
-        .with_i([i64::from(first), i64::from(nbins)])
-        .with_b([after_bins]);
-    unsafe { c.e(55, err) }
-}
-
 pub(super) unsafe fn sift_f2s3_pack_meta_compat_try(
     rel: *mut c_void,
     compat_out: *mut u64,
@@ -345,13 +314,6 @@ pub(super) unsafe fn sift_f2s3_pack_rehome_tail_commit_try(
     }
 }
 
-pub(super) unsafe fn sift_f2s3_pack_visit(tag: c_int) {
-    let mut c = F2rCall::new().with_i([i64::from(tag)]);
-    unsafe { c.e_void(58) };
-}
-
-// ---- inspect ops (60..75) ----
-
 pub(super) unsafe fn sift_f2s3_insp_open_try(
     relid: u32,
     for_granules: bool,
@@ -361,10 +323,7 @@ pub(super) unsafe fn sift_f2s3_insp_open_try(
 ) -> SiftStatus {
     unsafe {
         crate::guard::run_ffi(err, || {
-            let mut c = F2rCall::new()
-                .with_u([u64::from(relid)])
-                .with_ptrs([handle_buf, info_out.cast()]);
-            c.e_res(60)?;
+            crate::guard::host_try(|eb| f2e_inspect_open(handle_buf, info_out, relid, eb))?;
             let info = &*info_out;
             if !for_granules && info.major != 2 && !(info.is_derived && info.is_empty) {
                 let name = crate::f2::storage::root::journal::prims::rel_or_att_name(info.rel, 0)?;
@@ -389,11 +348,6 @@ pub(super) unsafe fn sift_f2s3_insp_open_try(
     }
 }
 
-pub(super) unsafe fn sift_f2s3_insp_close(handle_buf: *mut c_void) {
-    let mut c = F2rCall::new().with_ptrs([handle_buf]);
-    unsafe { c.e_void(61) };
-}
-
 pub(super) unsafe fn sift_f2s3_insp_begin_census_try(
     rel: *mut c_void,
     is_derived: bool,
@@ -403,10 +357,12 @@ pub(super) unsafe fn sift_f2s3_insp_begin_census_try(
 ) -> SiftStatus {
     unsafe {
         crate::guard::run_ffi(err, || {
-            let mut c = F2rCall::new().with_ptrs([rel]).with_b([is_derived]);
-            c.e_res(62)?;
-            *guarded_out = c.b[1];
-            let nb = c.u[0] as u32;
+            let mut blocks_out = 0;
+            crate::guard::host_try(|eb| {
+                f2e_guard(rel, is_derived, guarded_out, &mut blocks_out, eb)
+            })?;
+
+            let nb = blocks_out;
             let m = crate::f2::storage::root::rel::meta_ops::read_meta_inner(rel)?;
             let mut st = crate::f2::manifest::common::CSiftFsmStats::default();
             crate::guard::host_try(|eb| {
@@ -439,8 +395,7 @@ pub(super) unsafe fn sift_f2s3_insp_begin_census_try(
 }
 
 pub(super) unsafe fn sift_f2s3_insp_end_census(rel: *mut c_void, guarded: bool) {
-    let mut c = F2rCall::new().with_ptrs([rel]).with_b([guarded]);
-    unsafe { c.e_void(63) };
+    unsafe { f2e_unguard(rel, guarded) };
 }
 
 pub(super) unsafe fn sift_f2s3_insp_part_hdr(
@@ -526,9 +481,11 @@ pub(super) unsafe fn sift_f2s3_insp_scope_lens_try(
 ) -> SiftStatus {
     unsafe {
         crate::guard::run_ffi(err, || {
-            let mut c = F2rCall::new().with_ptrs([rel, part.cast_mut().cast(), out.cast()]);
-            c.e_res(67)?;
-            if !c.b[0] {
+            let mut opened_out = false;
+            crate::guard::host_try(|eb| {
+                f2e_scope_lens(rel, part.cast_mut().cast(), out, &mut opened_out, eb)
+            })?;
+            if !opened_out {
                 return Err(sift_host::SiftError::CorruptIndex {
                     msg: "The scope summary is damaged.".to_owned(),
                     detail: String::new(),
@@ -545,8 +502,7 @@ pub(super) unsafe fn sift_f2s3_insp_derived_parts_try(
     arg: *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut c = F2rCall::new().with_ptrs([rel, cb as *mut c_void, arg]);
-    unsafe { c.e(68, err) }
+    unsafe { f2e_derived_parts(rel, cb, arg, err) }
 }
 
 pub(super) unsafe fn sift_f2s3_insp_pages_exact_try(
@@ -618,3 +574,32 @@ pub(super) unsafe fn sift_f2s3_insp_granules_run_try(
 ) -> SiftStatus {
     unsafe { super::maint_sql::insp_granules_run_rs(fcinfo, rel, is_proj, is_derived, major, err) }
 }
+
+unsafe extern "C" {
+    pub(super) fn sift_f2s3_insp_close(handle_buf: *mut c_void);
+    pub(super) fn sift_f2s3_pack_stage_pace_try(
+        first: c_int,
+        nbins: c_int,
+        after_bins: bool,
+        err: *mut SiftErrBuf,
+    ) -> SiftStatus;
+    pub(super) fn sift_f2s3_pack_visit(tag: c_int);
+    fn f2e_scope_lens(
+        rel: *mut c_void,
+        part: *mut c_void,
+        lens: *mut CInspScopeLens,
+        opened: *mut bool,
+        err: *mut SiftErrBuf,
+    ) -> SiftStatus;
+    fn f2e_inspect_open(
+        handle: *mut c_void,
+        info: *mut CInspRelInfo,
+        relid: u32,
+        err: *mut SiftErrBuf,
+    ) -> SiftStatus;
+}
+
+use super::sql_ffi::{
+    f2e_close, f2e_derived_parts, f2e_diagnostic_open, f2e_guard, f2e_open, f2e_schema, f2e_srf,
+    f2e_unguard,
+};

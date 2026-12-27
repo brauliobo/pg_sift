@@ -55,7 +55,7 @@ pub(super) struct ChunkCheckState {
     pub exc: *const CVariantExcSummary,
     pub nexc: u32,
     pub exc_at: u32,
-    pub read_wide: *mut c_void,
+    pub read_wide: Option<super::prims::ReadWideBlob>,
     pub col_cx: *mut c_void,
 }
 
@@ -424,14 +424,11 @@ unsafe fn check_column(
             if !cc.zones.is_null() {
                 check_zone(cc, g, c, &ck, ints, f8s)?;
             }
-            if !cc.read_wide.is_null() && !ck.exc.is_null() {
+            if let Some(read_wide) = cc.read_wide
+                && !ck.exc.is_null()
+            {
                 let st = sift_f2s3_chk_visit_wide_try(
-                    cc.rel,
-                    cc.read_wide,
-                    v,
-                    c as c_int,
-                    ck.nrows,
-                    &mut eb,
+                    cc.rel, read_wide, v, c as c_int, ck.nrows, &mut eb,
                 );
                 if st != SiftStatus::Ok {
                     return Err(err_from_buf(st, &eb));

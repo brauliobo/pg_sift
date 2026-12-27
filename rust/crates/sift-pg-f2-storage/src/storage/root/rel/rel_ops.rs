@@ -48,13 +48,13 @@ pub extern "C" fn sift_f2_max_leaves() -> c_int {
 pub unsafe extern "C" fn sift_f2_init_rel(
     index: *mut c_void,
     r: *mut c_void,
-    defs: *const c_void,
+    _defs: *const c_void,
     names: *mut *mut c_char,
 ) {
     // SAFETY: `pg_rs_call` drops Rust locals before any PG error raise.
     unsafe {
         pg_rs_call(index, |eb| {
-            sift_f2s3_relops_init_rel_try(index, r, defs, names, eb)
+            sift_f2s3_relops_init_rel_try(index, r, names, eb)
         })
     };
 }

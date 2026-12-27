@@ -16,7 +16,7 @@ use crate::host::f2::{
     sift_rs_f2b_select_pair_btree,
 };
 use crate::host::types::CPairBtreeCand;
-use crate::pg_prim::{CpgCall, cpg_call, sift_cpg_pfree, sift_cpg_rel_oid};
+use crate::pg_prim::{sift_cpg_pfree, sift_cpg_rel_oid};
 use crate::scope::journal::sift_rs_scope_start;
 use crate::scope::make::{
     sift_rs_scope_hop_journal, sift_rs_scope_journal_drop_unused, sift_rs_scope_journal_index,
@@ -51,13 +51,12 @@ pub struct SiftScopeLegC {
 use crate::am::relation_access::{
     ACCESS_SHARE_LOCK, NO_LOCK, sift_cpg_table_close, sift_cpg_table_open,
 };
-use crate::scope::declaration::{sift_cm_scope_op, sift_cpg_sd_op};
 use sift_pg_core::abi::SiftColDef;
 
 fn leg_predicate(btree: u32) -> Result<*mut c_void, SiftError> {
-    let mut args = CpgCall::default().u(0, u64::from(btree));
-    cpg_call(sift_cm_scope_op, 6, &mut args)?;
-    Ok(args.p[2])
+    let mut pred = ptr::null_mut();
+    crate::guard::host_try(|eb| unsafe { super::ffi::sift_sc_predicate(btree, &mut pred, eb) })?;
+    Ok(pred)
 }
 
 fn time_leaf(defs: &[SiftColDef]) -> c_int {
@@ -73,32 +72,6 @@ fn time_leaf(defs: &[SiftColDef]) -> c_int {
         })
         .map_or(-1, |id| id as c_int)
 }
-
-const OP_SPECS_META: i32 = 1;
-const OP_CHECK_SCOPE_REL: i32 = 2;
-const OP_OPEN_HOP: i32 = 3;
-const OP_CHECK_READABLE_NOTICE: i32 = 4;
-const OP_PAIR_BTREE_CANDS: i32 = 5;
-const OP_PAIR_BTREE_ERR: i32 = 6;
-const OP_FIND_RECORDED_BTREE: i32 = 7;
-const OP_MEMO_PUT_PREP: i32 = 8;
-const OP_TABLE_PAIRS_BTREE: i32 = 9;
-const OP_NO_RECORDED_ERR: i32 = 10;
-const OP_CHOOSE_ERR_OR_NOTICE: i32 = 11;
-const OP_CHECK_PRED_AND_SAME_TYPE: i32 = 12;
-const OP_RESOLVE_PRECHECK: i32 = 13;
-const OP_KEYSTORE_NEEDS_AND_ENSURE: i32 = 14;
-const OP_SYNC_EDGES: i32 = 15;
-const OP_RECORD_LIMITS: i32 = 16;
-const OP_ALTER_CHECK_MAJOR: i32 = 17;
-const OP_COL_IS_TEXT: i32 = 18;
-const OP_STAMP_KEY_OF: i32 = 19;
-const OP_INIT_SCOPE_LEAF: i32 = 20;
-const OP_SCOPE_KEPT_DATA: i32 = 21;
-const OP_PAIRS_MULTISET_INDEX: i32 = 22;
-const OP_CHECK_DUP_HOP_ERR: i32 = 27;
-const OP_CHECK_MAX_COLS_ERR: i32 = 28;
-const OP_BTREE_UNIQUE: i32 = 29;
 
 fn btree_memo_slot() -> u32 {
     use core::cell::Cell;
@@ -118,31 +91,43 @@ fn recorded_btree(
     member: i16,
     key: i16,
 ) -> Result<u32, SiftError> {
-    cpg_call(sift_cm_scope_op, 7, &mut CpgCall::default().i(0, 6))?;
+    unsafe { super::ffi::sift_sc_count_btree() };
     let rel_oid = unsafe { sift_cpg_rel_oid(rel) };
     let cached = sift_rs_f2b_btree_memo_get(index_oid, rel_oid, member, key);
     if cached != 0 {
         return Ok(cached);
     }
-    let mut fc = CpgCall::default();
-    fc.u[0] = u64::from(index_oid);
-    fc.p[0] = rel;
-    fc.i[0] = i64::from(member);
-    fc.i[1] = i64::from(key);
-    cpg_call(sift_cpg_sd_op, OP_FIND_RECORDED_BTREE, &mut fc)?;
-    let btree = fc.u[1] as u32;
+    let mut fc_btree: u64 = Default::default();
+    crate::guard::host_try(|eb| unsafe {
+        super::host_a2::find_recorded_btree(
+            rel,
+            u64::from(index_oid),
+            i64::from(member),
+            i64::from(key),
+            &mut fc_btree,
+            eb,
+        )
+    })?;
+    let btree = fc_btree as u32;
     if btree == 0 {
         return Ok(0);
     }
-    let mut mc = CpgCall::default();
-    mc.u[0] = u64::from(index_oid);
-    mc.u[1] = u64::from(btree);
-    cpg_call(sift_cpg_sd_op, OP_MEMO_PUT_PREP, &mut mc)?;
+    let mut mc_index_hash: u32 = Default::default();
+    let mut mc_btree_hash: u32 = Default::default();
+    crate::guard::host_try(|eb| unsafe {
+        super::ffi::sift_sc_memo_hashes(
+            index_oid,
+            btree,
+            &mut mc_index_hash,
+            &mut mc_btree_hash,
+            eb,
+        )
+    })?;
     sift_rs_f2b_btree_memo_put(
         btree_memo_slot(),
         index_oid,
-        mc.u[2] as u32,
-        mc.u[3] as u32,
+        mc_index_hash,
+        mc_btree_hash,
         rel_oid,
         member,
         key,
@@ -158,16 +143,25 @@ fn pair_index(
     member: i16,
     key: i16,
 ) -> Result<u32, SiftError> {
-    let mut cc = CpgCall::default();
-    cc.p[0] = rel;
-    cc.p[1] = spec.cast_mut();
-    cc.i[0] = i64::from(path);
-    cc.i[1] = i64::from(member);
-    cc.i[2] = i64::from(key);
-    cpg_call(sift_cpg_sd_op, OP_PAIR_BTREE_CANDS, &mut cc)?;
-    let cands_ptr = cc.p[2].cast::<CPairBtreeCand>().cast_const();
-    let n = cc.u[0] as u32;
-    let want_named = cc.b[0];
+    let mut cc_candidates: *mut c_void = Default::default();
+    let mut cc_count: u64 = Default::default();
+    let mut cc_named: bool = Default::default();
+    crate::guard::host_try(|eb| unsafe {
+        super::host_a2::pair_btree_cands(
+            rel,
+            spec.cast_mut(),
+            i64::from(path),
+            i64::from(member),
+            i64::from(key),
+            &mut cc_candidates,
+            &mut cc_count,
+            &mut cc_named,
+            eb,
+        )
+    })?;
+    let cands_ptr = cc_candidates.cast::<CPairBtreeCand>().cast_const();
+    let n = cc_count as u32;
+    let want_named = cc_named;
     let mut chosen = 0u32;
     let rc = unsafe { sift_rs_f2b_select_pair_btree(cands_ptr, n, want_named, &mut chosen) };
     if !cands_ptr.is_null() {
@@ -176,12 +170,33 @@ fn pair_index(
     if rc == 0 {
         return Ok(chosen);
     }
-    let mut ec = CpgCall::default();
-    ec.p[0] = spec.cast_mut();
-    ec.i[0] = i64::from(path);
-    ec.i[1] = i64::from(rc);
-    cpg_call(sift_cpg_sd_op, OP_PAIR_BTREE_ERR, &mut ec)?;
+    crate::guard::host_try(|eb| unsafe {
+        super::host_a2::pair_btree_err(spec.cast_mut(), i64::from(path), i64::from(rc), eb)
+    })?;
     Ok(0)
+}
+
+fn open_path(
+    heap: *mut c_void,
+    index: *mut c_void,
+    spec: *const c_void,
+    path: i32,
+) -> Result<(*mut c_void, [i16; 2]), SiftError> {
+    let (mut rel, mut a, mut b) = (ptr::null_mut(), 0, 0);
+    crate::guard::host_try(|eb| unsafe {
+        if path == 0 {
+            super::declaration::scope_relation_rs(heap, index, spec, &mut rel, &mut a, &mut b, eb)
+        } else {
+            match super::declaration::open_table_and_cols(heap, spec, i64::from(path), eb) {
+                Ok(cols) => {
+                    (rel, a, b) = cols;
+                    SiftStatus::Ok
+                }
+                Err(st) => st,
+            }
+        }
+    })?;
+    Ok((rel, [a, b]))
 }
 
 fn path_index(
@@ -193,50 +208,42 @@ fn path_index(
     a_out: &mut i16,
     b_out: &mut i16,
 ) -> Result<u32, SiftError> {
-    let mut mc = CpgCall::default();
-    mc.p[0] = index;
-    cpg_call(sift_cpg_sd_op, OP_SPECS_META, &mut mc)?;
-    if !mc.b[0] {
+    let mc_has_heap = unsafe { crate::am::relation_access::cm_rel_info(index) }.heap_oid != 0;
+    if !mc_has_heap {
         *rel_out = ptr::null_mut();
         if path != 0 {
             return Ok(0);
         }
-        let mut tc = CpgCall::default();
-        tc.p[0] = heap;
-        tc.p[1] = spec.cast_mut();
-        cpg_call(sift_cpg_sd_op, OP_TABLE_PAIRS_BTREE, &mut tc)?;
-        *rel_out = tc.p[2];
-        *a_out = tc.i[0] as i16;
-        *b_out = tc.i[1] as i16;
-        return Ok(tc.u[0] as u32);
+        let mut tc_relation: *mut c_void = Default::default();
+        let mut tc_a: i64 = Default::default();
+        let mut tc_b: i64 = Default::default();
+        let mut tc_btree: u64 = Default::default();
+        crate::guard::host_try(|eb| unsafe {
+            super::host_a2::table_pairs_btree(
+                heap,
+                spec.cast_mut(),
+                &mut tc_relation,
+                &mut tc_a,
+                &mut tc_b,
+                &mut tc_btree,
+                eb,
+            )
+        })?;
+        *rel_out = tc_relation;
+        *a_out = tc_a as i16;
+        *b_out = tc_b as i16;
+        return Ok(tc_btree as u32);
     }
-    if path == 0 {
-        let mut rc = CpgCall::default();
-        rc.p[0] = heap;
-        rc.p[1] = index;
-        rc.p[2] = spec.cast_mut();
-        cpg_call(sift_cpg_sd_op, OP_CHECK_SCOPE_REL, &mut rc)?;
-        *rel_out = rc.p[3];
-        *a_out = rc.i[0] as i16;
-        *b_out = rc.i[1] as i16;
-    } else {
-        let mut hc = CpgCall::default();
-        hc.p[0] = heap;
-        hc.p[1] = spec.cast_mut();
-        hc.i[0] = i64::from(path);
-        cpg_call(sift_cpg_sd_op, OP_OPEN_HOP, &mut hc)?;
-        *rel_out = hc.p[2];
-        *a_out = hc.i[1] as i16;
-        *b_out = hc.i[2] as i16;
-    }
+    let (rel, [a, b]) = open_path(heap, index, spec, path)?;
+    *rel_out = rel;
+    *a_out = a;
+    *b_out = b;
     let idx_oid = unsafe { sift_cpg_rel_oid(index) };
     let bt = recorded_btree(idx_oid, *rel_out, *a_out, *b_out)?;
     if bt == 0 {
-        let mut ec = CpgCall::default();
-        ec.p[0] = index;
-        ec.p[1] = spec.cast_mut();
-        ec.i[0] = i64::from(path);
-        cpg_call(sift_cpg_sd_op, OP_NO_RECORDED_ERR, &mut ec)?;
+        crate::guard::host_try(|eb| unsafe {
+            super::host_a2::no_recorded_err(index, spec.cast_mut(), i64::from(path), eb)
+        })?;
     }
     Ok(bt)
 }
@@ -300,46 +307,36 @@ pub unsafe fn sift_rs_scope_resolve(
     eb: *mut SiftErrBuf,
 ) -> SiftStatus {
     crate::ffi_guard!(eb, {
-        let mut pc = CpgCall::default();
-        pc.p[0] = heap;
-        pc.p[1] = index;
-        pc.b[0] = sticky;
-        cpg_call(sift_cpg_sd_op, OP_RESOLVE_PRECHECK, &mut pc)?;
-        let nscopes = pc.i[0] as usize;
-        let owner = pc.u[0] as u32;
-        let is_col = pc.b[1];
+        let mut pc_count: i64 = Default::default();
+        let mut pc_owner: u64 = Default::default();
+        let mut pc_columnar: bool = Default::default();
+        crate::guard::host_try(|eb| unsafe {
+            super::host_a3::resolve_precheck(
+                heap,
+                index,
+                sticky,
+                &mut pc_count,
+                &mut pc_owner,
+                &mut pc_columnar,
+                eb,
+            )
+        })?;
+        let nscopes = pc_count as usize;
+        let owner = pc_owner as u32;
+        let is_col = pc_columnar;
         let mut keep: Vec<u32> = Vec::new();
         let mut needs: Vec<JournalNeed> = Vec::new();
         let mut opened: Vec<*mut c_void> = Vec::new();
         let mut ks_list: *mut c_void = ptr::null_mut();
         let work_res = (|| -> Result<(), SiftError> {
             for i in 0..nscopes {
-                let mut mc = CpgCall::default();
-                mc.p[0] = index;
-                mc.i[0] = i as i64;
-                cpg_call(sift_cpg_sd_op, OP_SPECS_META, &mut mc)?;
-                let spec = mc.p[1];
-                let joined = mc.b[1];
+                let (spec, joined) = spec_at(index, i as i32)?;
                 let npath: usize = if joined { 3 } else { 1 };
                 let mut rels = [ptr::null_mut(); 3];
                 let mut atts = [[0i16; 2]; 3];
                 let mut btrees = [0u32; 3];
-                let mut rc0 = CpgCall::default();
-                rc0.p[0] = heap;
-                rc0.p[1] = index;
-                rc0.p[2] = spec;
-                cpg_call(sift_cpg_sd_op, OP_CHECK_SCOPE_REL, &mut rc0)?;
-                rels[0] = rc0.p[3];
-                atts[0] = [rc0.i[0] as i16, rc0.i[1] as i16];
-                opened.push(rels[0]);
-                for h in 1..npath {
-                    let mut hc = CpgCall::default();
-                    hc.p[0] = heap;
-                    hc.p[1] = spec;
-                    hc.i[0] = h as i64;
-                    cpg_call(sift_cpg_sd_op, OP_OPEN_HOP, &mut hc)?;
-                    rels[h] = hc.p[2];
-                    atts[h] = [hc.i[1] as i16, hc.i[2] as i16];
+                for h in 0..npath {
+                    (rels[h], atts[h]) = open_path(heap, index, spec, h as i32)?;
                     opened.push(rels[h]);
                 }
                 if npath == 3 {
@@ -355,92 +352,95 @@ pub unsafe fn sift_rs_scope_resolve(
                         atts[2][1],
                     );
                     if dup >= 0 {
-                        let mut dc = CpgCall::default();
-                        dc.p[0] = spec;
-                        dc.i[0] = i64::from(dup);
-                        cpg_call(sift_cpg_sd_op, OP_CHECK_DUP_HOP_ERR, &mut dc)?;
+                        crate::guard::host_try(|eb| unsafe {
+                            super::host_a3::check_dup_hop_err(spec, i64::from(dup), eb)
+                        })?;
                     }
-                    let mut tc = CpgCall::default();
-                    tc.p[0] = spec;
-                    tc.p[1] = rels[0];
-                    tc.p[2] = rels[1];
-                    tc.p[3] = rels[2];
-                    tc.i[0] = i64::from(atts[0][0]);
-                    tc.i[1] = i64::from(atts[0][1]);
-                    tc.i[2] = i64::from(atts[1][0]);
-                    tc.i[3] = i64::from(atts[1][1]);
-                    tc.i[4] = i64::from(atts[2][0]);
-                    tc.i[5] = i64::from(atts[2][1]);
-                    tc.b[0] = true;
-                    cpg_call(sift_cpg_sd_op, OP_CHECK_PRED_AND_SAME_TYPE, &mut tc)?;
+                    crate::guard::host_try(|eb| unsafe {
+                        super::host_a2::check_join_types(spec, &rels, &atts, eb)
+                    })?;
                 }
                 if !sticky {
                     for h in 0..npath {
-                        let mut rn = CpgCall::default();
-                        rn.p[0] = spec;
-                        rn.p[1] = rels[h];
-                        rn.i[0] = h as i64;
-                        rn.i[1] = i64::from(atts[h][0]);
-                        rn.i[2] = i64::from(atts[h][1]);
-                        cpg_call(sift_cpg_sd_op, OP_CHECK_READABLE_NOTICE, &mut rn)?;
+                        crate::guard::host_try(|eb| unsafe {
+                            super::host_a2::check_readable_notice(
+                                spec,
+                                rels[h],
+                                h as i64,
+                                i64::from(atts[h][0]),
+                                i64::from(atts[h][1]),
+                                eb,
+                            )
+                        })?;
                     }
                 }
                 for h in 0..npath {
                     let rec = recorded_btree(owner, rels[h], atts[h][0], atts[h][1])?;
                     let mut bt = rec;
-                    let mut nc = CpgCall::default();
-                    nc.p[0] = spec;
-                    nc.i[0] = h as i64;
-                    let has_named = {
-                        let mut sc = CpgCall::default();
-                        sc.p[0] = index;
-                        sc.p[2] = spec;
-                        sc.i[0] = i as i64;
-                        sc.i[1] = h as i64;
-                        cpg_call(sift_cpg_sd_op, OP_SPECS_META, &mut sc)?;
-                        sc.b[2]
-                    };
+                    let has_named = !unsafe { super::declaration::read_spec(spec, h as i64) }
+                        .index_name
+                        .is_null();
                     if bt != 0 && has_named {
                         let named_bt =
                             pair_index(rels[h], spec, h as c_int, atts[h][0], atts[h][1])?;
                         if named_bt != bt {
-                            nc.u[0] = u64::from(bt);
-                            nc.i[1] = 1;
-                            cpg_call(sift_cpg_sd_op, OP_CHOOSE_ERR_OR_NOTICE, &mut nc)?;
+                            crate::guard::host_try(|eb| unsafe {
+                                super::host_a2::choose_err_or_notice(
+                                    spec,
+                                    h as i64,
+                                    ptr::null_mut(),
+                                    u64::from(bt),
+                                    1,
+                                    eb,
+                                )
+                            })?;
                         }
                     }
                     if bt == 0 {
                         bt = pair_index(rels[h], spec, h as c_int, atts[h][0], atts[h][1])?;
                         if bt == 0 {
-                            nc.i[1] = 2;
-                            cpg_call(sift_cpg_sd_op, OP_CHOOSE_ERR_OR_NOTICE, &mut nc)?;
+                            crate::guard::host_try(|eb| unsafe {
+                                super::host_a2::choose_err_or_notice(
+                                    spec,
+                                    h as i64,
+                                    ptr::null_mut(),
+                                    0,
+                                    2,
+                                    eb,
+                                )
+                            })?;
                         }
                     }
                     if !sticky || rec == 0 {
-                        nc.p[1] = rels[h];
-                        nc.u[0] = u64::from(bt);
-                        nc.i[1] = 0;
-                        cpg_call(sift_cpg_sd_op, OP_CHOOSE_ERR_OR_NOTICE, &mut nc)?;
+                        crate::guard::host_try(|eb| unsafe {
+                            super::host_a2::choose_err_or_notice(
+                                spec,
+                                h as i64,
+                                rels[h],
+                                u64::from(bt),
+                                0,
+                                eb,
+                            )
+                        })?;
                     }
                     btrees[h] = bt;
                     if !sticky {
-                        let mut pr = CpgCall::default();
-                        pr.p[0] = spec;
-                        pr.p[1] = rels[h];
-                        pr.u[0] = u64::from(bt);
-                        pr.b[0] = false;
-                        cpg_call(sift_cpg_sd_op, OP_CHECK_PRED_AND_SAME_TYPE, &mut pr)?;
+                        crate::guard::host_try(|eb| unsafe {
+                            super::host_a2::check_predicate(spec, rels[h], bt, eb)
+                        })?;
                     }
                     push_unique(&mut keep, bt);
                 }
-                let mut kc = CpgCall::default();
-                kc.p[0] = ks_list;
-                kc.p[1] = rels[0];
-                kc.i[0] = i64::from(atts[0][0]);
-                kc.i[1] = i64::from(atts[0][1]);
-                kc.b[0] = false;
-                cpg_call(sift_cpg_sd_op, OP_KEYSTORE_NEEDS_AND_ENSURE, &mut kc)?;
-                ks_list = kc.p[0];
+                crate::guard::host_try(|eb| unsafe {
+                    super::ffi::sift_sc_needs(
+                        ks_list,
+                        rels[0],
+                        atts[0][0],
+                        atts[0][1],
+                        &mut ks_list,
+                        eb,
+                    )
+                })?;
                 for h in 0..npath {
                     let mut joid = 0u32;
                     crate::guard::host_try(|heb| unsafe {
@@ -470,11 +470,7 @@ pub unsafe fn sift_rs_scope_resolve(
                     }
                 }
             }
-            let mut kc = CpgCall::default();
-            kc.p[0] = ks_list;
-            kc.p[1] = index;
-            kc.b[0] = true;
-            cpg_call(sift_cpg_sd_op, OP_KEYSTORE_NEEDS_AND_ENSURE, &mut kc)?;
+            crate::guard::host_try(|eb| unsafe { super::ffi::sift_sc_ensure(ks_list, index, eb) })?;
             if make != SIFT_JOURNAL_DEFER {
                 needs.sort_by_key(|n| n.rel_oid);
                 for n in &needs {
@@ -493,15 +489,16 @@ pub unsafe fn sift_rs_scope_resolve(
             unsafe { sift_cpg_table_close(r, NO_LOCK) };
         }
         work_res?;
-        let mut sc = CpgCall::default();
-        sc.p[0] = index;
-        sc.p[1] = keep.as_ptr().cast_mut().cast();
-        sc.u[0] = keep.len() as u64;
-        cpg_call(sift_cpg_sd_op, OP_SYNC_EDGES, &mut sc)?;
+        crate::guard::host_try(|eb| unsafe {
+            super::host_a3::sync_edges(
+                index,
+                keep.as_ptr().cast_mut().cast(),
+                keep.len() as u64,
+                eb,
+            )
+        })?;
         if nscopes > 0 && !sticky && is_col {
-            let mut lc = CpgCall::default();
-            lc.p[0] = index;
-            cpg_call(sift_cpg_sd_op, OP_RECORD_LIMITS, &mut lc)?;
+            crate::guard::host_try(|eb| unsafe { super::host_a3::record_limits(index, eb) })?;
         }
         Ok(())
     })
@@ -522,9 +519,7 @@ pub unsafe fn sift_rs_scope_alter(
             sift_rs_scope_stamp_key(index, &mut has_stamp, heb)
         })?;
         if has_stamp {
-            let mut c = CpgCall::default();
-            c.p[0] = index;
-            cpg_call(sift_cpg_sd_op, OP_ALTER_CHECK_MAJOR, &mut c)?;
+            crate::guard::host_try(|eb| unsafe { super::host_a3::alter_check_major(index, eb) })?;
         }
         crate::guard::host_try(|heb| unsafe {
             sift_rs_scope_resolve(heap, index, true, SIFT_JOURNAL_PLAIN, heb)
@@ -551,12 +546,21 @@ pub unsafe fn sift_rs_scope_time_leaf(
     })
 }
 
-fn specs_count(index: *mut c_void) -> Result<c_int, SiftError> {
-    let mut mc = CpgCall::default();
-    mc.p[0] = index;
-    mc.i[0] = -1;
-    cpg_call(sift_cpg_sd_op, OP_SPECS_META, &mut mc)?;
-    Ok(mc.i[0] as c_int)
+pub(super) fn specs_count(index: *mut c_void) -> Result<c_int, SiftError> {
+    let mut n = 0;
+    crate::guard::host_try(|eb| unsafe {
+        super::ffi::sift_sc_spec(index, -1, &mut n, &mut ptr::null_mut(), eb)
+    })?;
+    Ok(n)
+}
+
+fn spec_at(index: *mut c_void, scope: i32) -> Result<(*mut c_void, bool), SiftError> {
+    let mut spec = ptr::null_mut();
+    crate::guard::host_try(|eb| unsafe {
+        super::ffi::sift_sc_spec(index, scope, &mut 0, &mut spec, eb)
+    })?;
+    let joined = !spec.is_null() && unsafe { super::declaration::read_spec(spec, 0) }.has_joined;
+    Ok((spec, joined))
 }
 
 /// `sift_scope_coded` in Rust.
@@ -572,11 +576,18 @@ pub unsafe fn sift_rs_scope_coded(
         let n = specs_count(index)? as usize;
         let mut coded = false;
         for c in 0..n {
-            let mut tc = CpgCall::default();
-            tc.p[0] = index;
-            tc.i[0] = c as i64;
-            cpg_call(sift_cpg_sd_op, OP_COL_IS_TEXT, &mut tc)?;
-            if tc.b[0] || tc.b[1] {
+            let mut tc_key_text: bool = Default::default();
+            let mut tc_member_text: bool = Default::default();
+            crate::guard::host_try(|eb| unsafe {
+                super::host_a3::scope_text_columns(
+                    index,
+                    c as i64,
+                    &mut tc_key_text,
+                    &mut tc_member_text,
+                    eb,
+                )
+            })?;
+            if tc_key_text || tc_member_text {
                 coded = true;
                 break;
             }
@@ -597,11 +608,11 @@ pub unsafe fn sift_rs_scope_stamp_key_of(
     eb: *mut SiftErrBuf,
 ) -> SiftStatus {
     crate::ffi_guard!(eb, {
-        let mut c = CpgCall::default();
-        c.p[0] = index;
-        c.i[0] = i64::from(ord);
-        cpg_call(sift_cpg_sd_op, OP_STAMP_KEY_OF, &mut c)?;
-        unsafe { *out = c.b[0] };
+        let mut c_stamp: bool = Default::default();
+        crate::guard::host_try(|eb| unsafe {
+            super::host_a3::stamp_key_of(index, i64::from(ord), &mut c_stamp, eb)
+        })?;
+        unsafe { *out = c_stamp };
         Ok(())
     })
 }
@@ -619,11 +630,11 @@ pub unsafe fn sift_rs_scope_stamp_key(
         let n = specs_count(index)?;
         let mut any = false;
         for ord in 0..n {
-            let mut c = CpgCall::default();
-            c.p[0] = index;
-            c.i[0] = i64::from(ord);
-            cpg_call(sift_cpg_sd_op, OP_STAMP_KEY_OF, &mut c)?;
-            if c.b[0] {
+            let mut c_stamp: bool = Default::default();
+            crate::guard::host_try(|eb| unsafe {
+                super::host_a3::stamp_key_of(index, i64::from(ord), &mut c_stamp, eb)
+            })?;
+            if c_stamp {
                 any = true;
                 break;
             }
@@ -654,19 +665,16 @@ pub unsafe fn sift_rs_scope_leaves(
         let nsp = specs_count(index)?;
         let lim = max.min(SIFT_COL_MAX_COLS as c_int);
         if nsp > 0 && n_in + nsp > lim {
-            let mut ec = CpgCall::default();
-            ec.i[0] = i64::from(lim);
-            cpg_call(sift_cpg_sd_op, OP_CHECK_MAX_COLS_ERR, &mut ec)?;
+            crate::guard::host_try(|eb| unsafe {
+                super::host_a3::check_max_cols_err(i64::from(lim), eb)
+            })?;
         }
         let first = n_in;
         let mut n = n_in;
         for c in 0..nsp {
-            let mut ic = CpgCall::default();
-            ic.p[0] = index;
-            ic.p[1] = defs;
-            ic.i[0] = i64::from(c);
-            ic.i[1] = i64::from(n);
-            cpg_call(sift_cpg_sd_op, OP_INIT_SCOPE_LEAF, &mut ic)?;
+            crate::guard::host_try(|eb| unsafe {
+                super::host_a3::init_scope_leaf(index, defs, i64::from(c), i64::from(n), eb)
+            })?;
             unsafe { *leaf.add(c as usize) = n };
             n += 1;
         }
@@ -674,18 +682,27 @@ pub unsafe fn sift_rs_scope_leaves(
         let cols = unsafe { crate::guard::opt_slice(defs.cast::<SiftColDef>(), n as usize) };
         let time = time_leaf(&cols[..first as usize]);
         for c in 0..(nsp as usize) {
-            let mut kc = CpgCall::default();
-            kc.p[0] = index;
-            kc.i[0] = c as i64;
-            cpg_call(sift_cpg_sd_op, OP_SCOPE_KEPT_DATA, &mut kc)?;
+            let mut kc_has_cols: bool = Default::default();
+            let mut kc_attrs: *mut c_void = Default::default();
+            let mut kc_count: u64 = Default::default();
+            crate::guard::host_try(|eb| unsafe {
+                super::host_a3::scope_kept_data(
+                    index,
+                    c as i64,
+                    &mut kc_has_cols,
+                    &mut kc_attrs,
+                    &mut kc_count,
+                    eb,
+                )
+            })?;
             let row = unsafe {
                 core::slice::from_raw_parts_mut(kept_flat.add(c * SIFT_COL_MAX_COLS), cols.len())
             };
-            if !kc.b[0] {
+            if !kc_has_cols {
                 row.fill(true);
             } else {
-                let natt = kc.u[0] as usize;
-                let att_ptr = kc.p[1].cast::<i16>();
+                let natt = kc_count as usize;
+                let att_ptr = kc_attrs.cast::<i16>();
                 let mut atts: HashSet<i16> = HashSet::new();
                 if natt > 0 && !att_ptr.is_null() {
                     for k in 0..natt {
@@ -719,42 +736,58 @@ pub unsafe fn sift_rs_scope_pairs_multiset(
     eb: *mut SiftErrBuf,
 ) -> SiftStatus {
     crate::ffi_guard!(eb, {
-        let mut mc = CpgCall::default();
-        mc.p[0] = index;
-        mc.p[2] = spec.cast_mut();
-        mc.i[0] = -2;
-        cpg_call(sift_cpg_sd_op, OP_SPECS_META, &mut mc)?;
-        if mc.b[1] {
+        let mc_has_heap = unsafe { crate::am::relation_access::cm_rel_info(index) }.heap_oid != 0;
+        let mc_joined = unsafe { super::declaration::read_spec(spec, 0) }.has_joined;
+        if mc_joined {
             unsafe { *out = false };
             return Ok(());
         }
-        if !mc.b[0] {
-            let mut tc = CpgCall::default();
-            tc.p[0] = index;
-            tc.p[1] = spec.cast_mut();
-            cpg_call(sift_cpg_sd_op, OP_TABLE_PAIRS_BTREE, &mut tc)?;
-            if !tc.p[2].is_null() {
-                unsafe { sift_cpg_table_close(tc.p[2], NO_LOCK) };
+        if !mc_has_heap {
+            let mut tc_relation: *mut c_void = Default::default();
+            let mut tc_btree: u64 = Default::default();
+            crate::guard::host_try(|eb| unsafe {
+                super::host_a2::table_pairs_btree(
+                    index,
+                    spec.cast_mut(),
+                    &mut tc_relation,
+                    &mut Default::default(),
+                    &mut Default::default(),
+                    &mut tc_btree,
+                    eb,
+                )
+            })?;
+            if !tc_relation.is_null() {
+                unsafe { sift_cpg_table_close(tc_relation, NO_LOCK) };
             }
-            unsafe { *out = tc.u[0] == 0 };
+            unsafe { *out = tc_btree == 0 };
             return Ok(());
         }
-        let mut pc = CpgCall::default();
-        pc.p[0] = index;
-        pc.p[1] = spec.cast_mut();
-        cpg_call(sift_cpg_sd_op, OP_PAIRS_MULTISET_INDEX, &mut pc)?;
-        let rel = pc.p[2];
-        let a = pc.i[0] as i16;
-        let b = pc.i[1] as i16;
+        let mut pc_relation: *mut c_void = Default::default();
+        let mut pc_member: i64 = Default::default();
+        let mut pc_key: i64 = Default::default();
+        crate::guard::host_try(|eb| unsafe {
+            super::host_a3::pairs_multiset_index(
+                index,
+                spec.cast_mut(),
+                &mut pc_relation,
+                &mut pc_member,
+                &mut pc_key,
+                eb,
+            )
+        })?;
+        let rel = pc_relation;
+        let a = pc_member as i16;
+        let b = pc_key as i16;
         let bt = recorded_btree(unsafe { sift_cpg_rel_oid(index) }, rel, a, b);
         unsafe { sift_cpg_table_close(rel, NO_LOCK) };
         let bt = bt?;
         let mut uniq = false;
         if bt != 0 {
-            let mut uc = CpgCall::default();
-            uc.u[0] = u64::from(bt);
-            cpg_call(sift_cpg_sd_op, OP_BTREE_UNIQUE, &mut uc)?;
-            uniq = uc.b[0];
+            let mut uc_unique: bool = Default::default();
+            crate::guard::host_try(|eb| unsafe {
+                super::host_a3::btree_unique(u64::from(bt), &mut uc_unique, eb)
+            })?;
+            uniq = uc_unique;
         }
         unsafe { *out = bt == 0 || !uniq };
         Ok(())
@@ -773,14 +806,9 @@ pub unsafe fn sift_rs_scope_legs_find(
     eb: *mut SiftErrBuf,
 ) -> SiftStatus {
     crate::ffi_guard!(eb, {
-        let mut mc = CpgCall::default();
-        mc.p[0] = index;
-        mc.i[0] = i64::from(scope);
-        cpg_call(sift_cpg_sd_op, OP_SPECS_META, &mut mc)?;
-        let is_idx = mc.b[0];
-        let joined = mc.b[1];
-        let spec = mc.p[1];
-        let fact_oid = mc.u[0] as u32;
+        let (spec, joined) = spec_at(index, scope)?;
+        let is_idx = unsafe { crate::am::relation_access::cm_rel_info(index) }.heap_oid != 0;
+        let fact_oid = unsafe { super::tramps::sift_scope_fact_oid(index) };
         let mut heap = ptr::null_mut();
         crate::guard::host_try(|err| unsafe {
             sift_cpg_table_open(fact_oid, ACCESS_SHARE_LOCK, &mut heap, err)

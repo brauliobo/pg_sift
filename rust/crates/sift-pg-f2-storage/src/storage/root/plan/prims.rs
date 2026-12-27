@@ -1,6 +1,3 @@
-//! Thin `F2rCall` opcode wrappers for `f2_root_plan_ffi`
-//! (`choices`, `cluster`, `connect`, `cost`, `order`).
-
 use core::ffi::{c_char, c_int, c_void};
 
 use sift_abi::{SiftErrBuf, SiftStatus};
@@ -13,13 +10,11 @@ use crate::f2::storage::abi::structs::{
 };
 use crate::f2::storage::compact::hybrid_ops::CSiftZone;
 use crate::f2::storage::root::cache::CPlanPartStats;
-use crate::f2::storage::root::host::F2rCall;
+use crate::f2::storage::root::leaf;
 use crate::f2::storage::root::plan::cluster::CClusterZone;
 use crate::f2::storage::root::plan::cost::{CAmCostPgInput, CScatteredInArg};
 use crate::f2::storage::root::plan::cost_host::cost_gather_rust;
 use crate::f2::storage::root::plan::order::{CAutoCandInfo, CSiftColSample, SampleVisitFn};
-
-// ---- choices ops (60..64) ----
 
 pub(super) unsafe fn sift_f2s3_choices_rel_info_try(
     rel: *mut c_void,
@@ -43,10 +38,10 @@ pub(super) unsafe fn sift_f2s3_choices_rel_info_try(
                     only += 1;
                 }
             }
-            let mut c = F2rCall::new().with_ptrs([rel]).with_b([is_index]);
-            c.r_res(60)?;
-            *ncols_out = c.i[0] as c_int;
-            *nblocks_out = c.u[0] as u32;
+            let mut c = leaf::RootIndexSize::default();
+            crate::guard::host_try(|eb| leaf::f2r_index_size(rel, is_index, &mut c, eb))?;
+            *ncols_out = c.ncols;
+            *nblocks_out = c.blocks;
             *state_flags_out = m.state_flags;
             *ntier_out = nt;
             *remote_only_out = only;
@@ -101,12 +96,7 @@ pub(super) unsafe fn sift_f2s3_choices_col_label_try(
     cap: usize,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut c = F2rCall::new();
-    c.p[0] = rel;
-    c.i[0] = i64::from(col);
-    c.p[1] = buf.cast();
-    c.u[0] = cap as u64;
-    unsafe { c.r(63, err) }
+    unsafe { leaf::f2r_column_name(rel, col, buf, cap, err) }
 }
 
 pub(super) unsafe fn sift_f2s3_choices_put_row_try(
@@ -119,19 +109,8 @@ pub(super) unsafe fn sift_f2s3_choices_put_row_try(
     off: *const c_char,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut c = F2rCall::new().with_ptrs([
-        rsi,
-        qname.cast_mut().cast(),
-        choice.cast_mut().cast(),
-        value.cast_mut().cast(),
-        cost.cast_mut().cast(),
-        why.cast_mut().cast(),
-        off.cast_mut().cast(),
-    ]);
-    unsafe { c.r(64, err) }
+    unsafe { leaf::f2r_emit_choice(rsi, qname, choice, value, cost, why, off, err) }
 }
-
-// ---- cluster ops (65..69) ----
 
 pub(super) unsafe fn sift_f2s3_cluster_collect_try(
     index: *mut c_void,
@@ -142,9 +121,9 @@ pub(super) unsafe fn sift_f2s3_cluster_collect_try(
 ) -> SiftStatus {
     unsafe {
         crate::guard::run_ffi(err, || {
-            let mut c = F2rCall::new().with_ptrs([index]).with_b([true]);
-            c.r_res(60)?;
-            *ncols_out = c.i[0] as c_int;
+            let mut c = leaf::RootIndexSize::default();
+            crate::guard::host_try(|eb| leaf::f2r_index_size(index, true, &mut c, eb))?;
+            *ncols_out = c.ncols;
             let _ = crate::f2::manifest::rt_inspect::inspect_partitions_with(
                 index,
                 true,
@@ -163,12 +142,6 @@ pub(super) unsafe fn sift_f2s3_cluster_collect_try(
     }
 }
 
-pub(super) unsafe fn sift_f2s3_cluster_col_scored(index: *mut c_void, col: c_int) -> bool {
-    let mut c = F2rCall::new().with_ptrs([index]).with_i([i64::from(col)]);
-    unsafe { c.r_void(66) };
-    c.b[0]
-}
-
 pub(super) unsafe fn sift_f2s3_cluster_pin_zones_try(
     index: *mut c_void,
     desc: *const CSiftPartDesc,
@@ -183,11 +156,8 @@ pub(super) unsafe fn sift_f2s3_cluster_pin_zones_try(
 ) -> SiftStatus {
     unsafe {
         crate::guard::run_ffi(err, || {
-            let mut c = F2rCall::new()
-                .with_ptrs([index, desc.cast_mut().cast()])
-                .with_u([u64::from(part_id)]);
-            c.r_res(67)?;
-            let pin: *mut CSiftF2PartPin = c.p[2].cast();
+            let mut pin = core::ptr::null_mut();
+            crate::guard::host_try(|eb| leaf::f2r_pin_part(index, desc, part_id, &mut pin, eb))?;
             *pin_out = pin;
             let zptr = crate::f2::storage::part::pin_scan::pin_zones(index, pin.cast(), col)?;
             let mut exc = core::ptr::null();
@@ -211,8 +181,7 @@ pub(super) unsafe fn sift_f2s3_cluster_pin_zones_try(
 }
 
 pub(super) unsafe fn sift_f2s3_cluster_pin_unhold(pin: *mut CSiftF2PartPin) {
-    let mut c = F2rCall::new().with_ptrs([pin.cast()]);
-    unsafe { c.r_void(68) };
+    unsafe { leaf::f2r_unhold(pin) };
 }
 
 pub(super) unsafe fn sift_f2s3_cluster_emit_row_try(
@@ -227,20 +196,21 @@ pub(super) unsafe fn sift_f2s3_cluster_emit_row_try(
     scored: bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut c = F2rCall::new();
-    c.p[0] = rsi;
-    c.p[1] = index;
-    c.i[0] = i64::from(col);
-    c.i[1] = units;
-    c.p[2] = za.cast();
-    c.i[2] = n;
-    c.i[3] = nbad;
-    c.u[0] = width.to_bits();
-    c.b[0] = scored;
-    unsafe { c.r(69, err) }
+    unsafe {
+        leaf::f2r_emit_cluster(
+            rsi,
+            index,
+            col,
+            units,
+            za.cast(),
+            n,
+            nbad,
+            width,
+            scored,
+            err,
+        )
+    }
 }
-
-// ---- connect ops (70..73) ----
 
 pub(super) unsafe fn sift_f2s3_connect_each_parent_try(
     heap: *mut c_void,
@@ -253,23 +223,25 @@ pub(super) unsafe fn sift_f2s3_connect_each_parent_try(
             let mut tbls = [0u32; 32];
             let mut idxs = [0u32; 32];
             let mut atts = [0i16; 32];
-            let mut lc = F2rCall::new().with_i([0]);
-            let out = [
-                tbls.as_mut_ptr().cast(),
-                idxs.as_mut_ptr().cast(),
-                atts.as_mut_ptr().cast(),
-            ];
-            lc.p[..5].copy_from_slice(&[heap, index, out[0], out[1], out[2]]);
-            lc.r_res(70)?;
-            let n = lc.i[1].max(0) as usize;
+            let mut lc = 0;
+            crate::guard::host_try(|eb| {
+                leaf::f2r_parents(
+                    heap,
+                    index,
+                    tbls.as_mut_ptr(),
+                    idxs.as_mut_ptr(),
+                    atts.as_mut_ptr(),
+                    &mut lc,
+                    eb,
+                )
+            })?;
+            let n = lc.max(0) as usize;
             for i in 0..n {
-                let mut oc = F2rCall::new()
-                    .with_i([1])
-                    .with_u([u64::from(tbls[i]), u64::from(idxs[i])]);
-                oc.r_res(70)?;
-                let parent = oc.p[0];
-                let pindex = oc.p[1];
-                let track_on = oc.b[0];
+                let mut oc = leaf::RootOpenParent::default();
+                crate::guard::host_try(|eb| leaf::f2r_open_parent(tbls[i], idxs[i], &mut oc, eb))?;
+                let parent = oc.parent;
+                let pindex = oc.idx;
+                let track_on = oc.tracking;
                 let wanted_res = if pass_kind == 2 {
                     Ok(!track_on)
                 } else {
@@ -279,40 +251,30 @@ pub(super) unsafe fn sift_f2s3_connect_each_parent_try(
                 let wanted = match wanted_res {
                     Ok(w) => w,
                     Err(e) => {
-                        let mut cc = F2rCall::new()
-                            .with_i([3])
-                            .with_ptrs([parent, pindex])
-                            .with_b([true]);
-                        cc.r_void(70);
+                        leaf::f2r_close_parent(parent, pindex, true);
                         return Err(e);
                     }
                 };
                 if pass_kind == 1 && wanted {
                     let pname =
                         crate::f2::storage::root::journal::prims::rel_or_att_name(pindex, 0)?;
-                    let mut cc = F2rCall::new()
-                        .with_i([3])
-                        .with_ptrs([parent, pindex])
-                        .with_b([true]);
-                    cc.r_void(70);
+
+                    leaf::f2r_close_parent(parent, pindex, true);
                     return Err(crate::f2::storage::root::host::pg_sqlstate_err(
                         *b"55000",
                         format!("parent index \"{pname}\" has no current key journal"),
                         "Repair the parent journal before reindexing the connected index concurrently.",
                     ));
                 }
-                let mut cl = F2rCall::new().with_i([3]);
-                cl.p[1] = pindex;
-                cl.b[0] = true;
-                cl.r_void(70);
+
+                leaf::f2r_close_parent(core::ptr::null_mut(), pindex, true);
                 let step_res: Result<(), sift_host::SiftError> = (|| {
                     if wanted && (pass_kind == 0 || pass_kind == 3) {
-                        let mut lk = F2rCall::new()
-                            .with_i([2])
-                            .with_ptrs([parent])
-                            .with_b([pass_kind == 3]);
-                        lk.r_res(70)?;
-                        if !lk.b[1] {
+                        let mut lk = false;
+                        crate::guard::host_try(|eb| {
+                            leaf::f2r_lock_parent(parent, pass_kind == 3, &mut lk, eb)
+                        })?;
+                        if !lk {
                             let tname = crate::f2::storage::root::journal::prims::rel_or_att_name(
                                 parent, 0,
                             )?;
@@ -326,15 +288,19 @@ pub(super) unsafe fn sift_f2s3_connect_each_parent_try(
                         }
                     }
                     if wanted && (pass_kind == 2 || pass_kind == 3) {
-                        let mut ac = F2rCall::new();
-                        ac.i[0] = 4;
-                        ac.p[0] = parent;
-                        ac.u[0] = u64::from(idxs[i]);
-                        ac.i[1] = i64::from(atts[i]);
-                        ac.b[0] = pass_kind == 2;
-                        ac.r_res(70)?;
+                        let mut ac = core::ptr::null_mut();
+                        crate::guard::host_try(|eb| {
+                            leaf::f2r_parent_index(
+                                parent,
+                                idxs[i],
+                                atts[i],
+                                pass_kind == 2,
+                                &mut ac,
+                                eb,
+                            )
+                        })?;
                         if pass_kind == 3 {
-                            let pi = ac.p[1];
+                            let pi = ac;
                             let r = (|| {
                                 crate::guard::host_try(|eb| {
                                     crate::f2::storage::root::dml::track_prims::sift_f2s3_trk_install_try(
@@ -345,17 +311,15 @@ pub(super) unsafe fn sift_f2s3_connect_each_parent_try(
                                     parent, pi, atts[i],
                                 )
                             })();
-                            let mut cp = F2rCall::new().with_i([3]);
-                            cp.p[1] = pi;
-                            cp.b[0] = false;
-                            cp.r_void(70);
+
+                            leaf::f2r_close_parent(core::ptr::null_mut(), pi, false);
                             r?;
                         }
                     }
                     Ok(())
                 })();
-                let mut cp = F2rCall::new().with_i([3]).with_ptrs([parent]);
-                cp.r_void(70);
+
+                leaf::f2r_close_parent(parent, core::ptr::null_mut(), false);
                 step_res?;
             }
             Ok(())
@@ -369,9 +333,9 @@ pub(super) unsafe fn sift_f2s3_connect_resolve_prelude_try(
     is_ric_out: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut c = F2rCall::new().with_ptrs([heap, index]);
-    let st = unsafe { c.r(71, err) };
-    unsafe { *is_ric_out = c.b[0] };
+    let mut c = false;
+    let st = unsafe { leaf::f2r_route_parents(heap, index, &mut c, err) };
+    unsafe { *is_ric_out = c };
     st
 }
 
@@ -380,8 +344,7 @@ pub(super) unsafe fn sift_f2s3_connect_resolve_finish_try(
     index: *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut c = F2rCall::new().with_ptrs([heap, index]);
-    unsafe { c.r(72, err) }
+    unsafe { leaf::f2r_resolve(heap, index, err) }
 }
 
 pub(super) unsafe fn sift_f2s3_connect_build_journal_try(
@@ -392,47 +355,24 @@ pub(super) unsafe fn sift_f2s3_connect_build_journal_try(
 ) -> SiftStatus {
     unsafe {
         crate::guard::run_ffi(err, || {
-            let mut c = F2rCall::new().with_i([0]).with_ptrs([heap, index]);
-            c.r_res(73)?;
-            let idx_oid = c.u[0] as u32;
-            let hoid = c.u[1] as u32;
-            let track_on = c.b[0];
-            *is_ric_out = c.b[1];
+            let mut c = leaf::RootJournalInfo::default();
+            crate::guard::host_try(|eb| leaf::f2r_journal_info(heap, index, &mut c, eb))?;
+            let idx_oid = c.index_oid;
+            let hoid = c.heap_oid;
+            let track_on = c.tracking;
+            *is_ric_out = c.has_origin;
             let mut origin = idx_oid;
             let mut wanted = false;
             for pass in 0..2 {
                 if pass == 1 {
-                    let mut sc = F2rCall::new().with_i([1]).with_ptrs([heap, index]);
-                    sc.r_res(73)?;
-                    origin = sc.u[0] as u32;
+                    let mut sc = 0;
+                    crate::guard::host_try(|eb| leaf::f2r_swap_origin(heap, index, &mut sc, eb))?;
+                    origin = sc;
                     if origin == 0 {
                         break;
                     }
                 }
-                let mut dc = F2rCall::new().with_u([u64::from(origin)]).with_b([true]);
-                dc.jt_res(63)?;
-                let edges = dc.p[0];
-                let nedges = dc.i[0].max(0) as usize;
-                for ei in 0..nedges {
-                    let mut ec = F2rCall::new()
-                        .with_i([7])
-                        .with_ptrs([edges.cast::<u8>().add(ei * 16).cast()])
-                        .with_u([u64::from(hoid)]);
-                    let st = ec.jt(65, err);
-                    if st != SiftStatus::Ok {
-                        if !edges.is_null() {
-                            crate::f2::storage::abi::base::pg_free(edges);
-                        }
-                        return Err(crate::f2::storage::common::err_from_buf(st, &*err));
-                    }
-                    if ec.b[0] {
-                        wanted = true;
-                        break;
-                    }
-                }
-                if !edges.is_null() {
-                    crate::f2::storage::abi::base::pg_free(edges);
-                }
+                wanted = crate::f2::storage::root::journal::host_ops::has_consumer(origin, hoid)?;
                 if wanted {
                     break;
                 }
@@ -440,13 +380,14 @@ pub(super) unsafe fn sift_f2s3_connect_build_journal_try(
             if wanted && track_on {
                 let mut bound: i16 = 0;
                 if origin != idx_oid {
-                    let mut oc = F2rCall::new().with_i([2]).with_u([u64::from(origin)]);
-                    oc.r_res(19)?;
-                    if !oc.p[0].is_null() {
-                        let r =
-                            crate::f2::storage::root::journal::identity::peek_bound_att(oc.p[0]);
-                        let mut cc = F2rCall::new().with_i([3]).with_ptrs([oc.p[0]]);
-                        cc.r_void(19);
+                    let mut oc = core::ptr::null_mut();
+                    crate::guard::host_try(|eb| {
+                        leaf::f2r_try_index_open(origin, true, &mut oc, eb)
+                    })?;
+                    if !oc.is_null() {
+                        let r = crate::f2::storage::root::journal::identity::peek_bound_att(oc);
+
+                        leaf::f2r_index_close(oc, true);
                         bound = r?;
                     }
                 }
@@ -466,8 +407,6 @@ pub(super) unsafe fn sift_f2s3_connect_build_journal_try(
     }
 }
 
-// ---- cost ops (75..81) ----
-
 pub(super) unsafe fn sift_f2s3_cost_gather_try(
     root: *mut c_void,
     path: *mut c_void,
@@ -482,8 +421,7 @@ pub(super) unsafe fn sift_f2s3_cost_gather_try(
 pub(super) unsafe fn sift_f2s3_cost_finish_close(rel: *mut c_void) {
     crate::f2::storage::meta::plan::sift_meta_plan_cache_end_glob(true);
     if !rel.is_null() {
-        let mut c = F2rCall::new().with_i([1]).with_ptrs([rel]);
-        unsafe { c.r_void(19) };
+        unsafe { leaf::f2r_index_close(rel, false) };
     }
 }
 
@@ -550,16 +488,11 @@ pub(super) unsafe fn sift_f2s3_cost_pages_fetched(
     pages_total: f64,
     index_pages: f64,
 ) -> f64 {
-    let mut c = F2rCall::new()
-        .with_ptrs([root, path])
-        .with_u([pages_total.to_bits(), index_pages.to_bits()]);
-    unsafe { c.r_void(78) };
-    f64::from_bits(c.u[2])
+    unsafe { leaf::f2r_pages_fetched(root, path, pages_total, index_pages) }
 }
 
 pub(super) unsafe fn sift_f2s3_cost_visit() {
-    let mut c = F2rCall::new();
-    unsafe { c.r_void(79) };
+    unsafe { leaf::f2r_cost_visit() };
 }
 
 pub(super) unsafe fn sift_f2s3_cost_native_order_cols_try(
@@ -569,11 +502,11 @@ pub(super) unsafe fn sift_f2s3_cost_native_order_cols_try(
     eligible_out: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut c = F2rCall::new().with_ptrs([index, cols_out.cast()]);
-    let st = unsafe { c.r(80, err) };
+    let mut c = leaf::RootNativeOrder::default();
+    let st = unsafe { leaf::f2r_native_order(index, cols_out, &mut c, err) };
     unsafe {
-        *n_out = c.i[0] as c_int;
-        *eligible_out = c.b[0];
+        *n_out = c.nkeys;
+        *eligible_out = c.eligible;
     }
     st
 }
@@ -586,18 +519,16 @@ pub(super) unsafe fn sift_f2s3_cost_def_fields(
     kind: *mut u8,
     flags: *mut u16,
 ) {
-    let mut c = F2rCall::new().with_ptrs([d.cast_mut()]);
+    let mut c = leaf::RootDefFields::default();
     unsafe {
-        c.r_void(81);
-        *col_type = c.u[0] as u8;
-        *path_empty = c.b[0];
-        *lane = c.u[1] as u8;
-        *kind = c.u[2] as u8;
-        *flags = c.u[3] as u16;
+        leaf::f2r_def_fields(d, &mut c);
+        *col_type = c.col_type;
+        *path_empty = c.path_empty;
+        *lane = c.lane;
+        *kind = c.kind;
+        *flags = c.flags;
     }
 }
-
-// ---- order ops (82..89) ----
 
 pub(super) unsafe fn sift_f2s3_order_visit_stored_try(
     heap: *mut c_void,
@@ -606,9 +537,7 @@ pub(super) unsafe fn sift_f2s3_order_visit_stored_try(
     arg: *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut c =
-        F2rCall::new().with_ptrs([heap, sample.cast_mut().cast(), visit as *mut c_void, arg]);
-    unsafe { c.r(82, err) }
+    unsafe { leaf::f2r_visit_stored(heap, sample, visit, arg, err) }
 }
 
 pub(super) unsafe fn sift_f2s3_order_visit_range_try(
@@ -624,19 +553,24 @@ pub(super) unsafe fn sift_f2s3_order_visit_range_try(
     arg: *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut c = F2rCall::new();
-    c.p[0] = heap;
-    c.p[1] = snap;
-    c.p[2] = slot;
-    c.u[0] = u64::from(start);
-    c.u[1] = u64::from(len);
-    c.i[0] = i64::from(range_idx);
-    c.i[1] = i64::from(limit);
-    c.i[2] = i64::from(unsafe { *seen_inout });
-    c.p[3] = visit as *mut c_void;
-    c.p[4] = arg;
-    let st = unsafe { c.r(83, err) };
-    unsafe { *seen_inout = c.i[2] as c_int };
+    let mut c = 0;
+    let st = unsafe {
+        leaf::f2r_scan_range(
+            heap,
+            snap,
+            slot,
+            start,
+            len,
+            range_idx,
+            limit,
+            *seen_inout,
+            visit,
+            arg,
+            &mut c,
+            err,
+        )
+    };
+    unsafe { *seen_inout = c };
     st
 }
 
@@ -647,17 +581,17 @@ pub(super) unsafe fn sift_f2s3_order_scan_ctx_try(
     slot_inout: *mut *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut c = F2rCall::new();
-    c.p[0] = heap;
-    c.b[0] = open;
-    c.p[1] = unsafe { *snap_inout };
-    c.p[2] = unsafe { *slot_inout };
-    let st = unsafe { c.r(84, err) };
     unsafe {
-        *snap_inout = c.p[1];
-        *slot_inout = c.p[2];
+        if !open {
+            leaf::f2r_scan_close(*snap_inout, *slot_inout);
+            return SiftStatus::Ok;
+        }
+        let mut scan = leaf::RootScanOpen::default();
+        let st = leaf::f2r_scan_open(heap, &mut scan, err);
+        *snap_inout = scan.snap;
+        *slot_inout = scan.slot;
+        st
     }
-    st
 }
 
 pub(super) unsafe fn sift_f2s3_order_collect_try(
@@ -666,10 +600,7 @@ pub(super) unsafe fn sift_f2s3_order_collect_try(
     budget: usize,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut c = F2rCall::new()
-        .with_ptrs([heap, sample.cast()])
-        .with_u([budget as u64]);
-    unsafe { c.r(85, err) }
+    unsafe { leaf::f2r_copy_sample(heap, sample, budget, err) }
 }
 
 pub(super) unsafe fn sift_f2s3_order_auto_prelude_try(
@@ -680,11 +611,11 @@ pub(super) unsafe fn sift_f2s3_order_auto_prelude_try(
     paths_pending_out: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut c = F2rCall::new().with_ptrs([heap, index, sample.cast_mut().cast()]);
-    let st = unsafe { c.r(86, err) };
+    let mut c = leaf::RootAutoPaths::default();
+    let st = unsafe { leaf::f2r_auto_paths(heap, index, sample, &mut c, err) };
     unsafe {
-        *need_sample_out = c.b[0];
-        *paths_pending_out = c.b[1];
+        *need_sample_out = c.pending;
+        *paths_pending_out = c.paths_pending;
     }
     st
 }
@@ -697,11 +628,9 @@ pub(super) unsafe fn sift_f2s3_order_cands_try(
     n_out: *mut c_int,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut c = F2rCall::new()
-        .with_ptrs([heap, index, out.cast()])
-        .with_i([i64::from(max_out)]);
-    let st = unsafe { c.r(87, err) };
-    unsafe { *n_out = c.i[1] as c_int };
+    let mut c = 0;
+    let st = unsafe { leaf::f2r_candidates(heap, index, out.cast(), max_out, &mut c, err) };
+    unsafe { *n_out = c };
     st
 }
 
@@ -715,15 +644,7 @@ pub(super) unsafe fn sift_f2s3_order_sample_vals_try(
     nulls_out: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut c = F2rCall::new();
-    c.p[0] = heap;
-    c.p[1] = sample.cast_mut().cast();
-    c.p[2] = hatts.cast_mut().cast();
-    c.i[0] = i64::from(ncands);
-    c.u[0] = u64::from(rows);
-    c.p[3] = vals_out.cast();
-    c.p[4] = nulls_out.cast();
-    unsafe { c.r(88, err) }
+    unsafe { leaf::f2r_sample_values(heap, sample, hatts, ncands, rows, vals_out, nulls_out, err) }
 }
 
 pub(super) unsafe fn sift_f2s3_order_set_picked_try(
@@ -733,8 +654,5 @@ pub(super) unsafe fn sift_f2s3_order_set_picked_try(
     time_hatt: i16,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut c = F2rCall::new()
-        .with_ptrs([heap, index])
-        .with_i([i64::from(entity_hatt), i64::from(time_hatt)]);
-    unsafe { c.r(89, err) }
+    unsafe { leaf::f2r_set_key_order(heap, index, entity_hatt, time_hatt, err) }
 }

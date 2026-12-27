@@ -96,7 +96,7 @@ c_unsafe fn sift_f2_tail_relocate_ex(
     lock_skipped: *mut bool,
 ) -> bool;
 c_unsafe fn sift_f2_tid_scan_view(scan: *const c_void) -> *const c_void;
-rs_unsafe fn sift_f2s3_chk_mcxt_create_try(
+c_unsafe fn sift_f2s3_chk_mcxt_create_try(
     name: *const c_char,
     out: *mut *mut c_void,
     err: *mut SiftErrBuf,

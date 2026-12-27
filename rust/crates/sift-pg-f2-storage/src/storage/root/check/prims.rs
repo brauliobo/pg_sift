@@ -1,4 +1,4 @@
-//! Thin `F2rCall` opcode wrappers for `f2_check_ffi` PG leaf primitives.
+//! PostgreSQL primitives for index and heap validation.
 
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
@@ -12,23 +12,6 @@ use crate::f2::storage::abi::granule::{CChunk, CFsstChunk, CGranuleView};
 use crate::f2::storage::abi::structs::{CSiftPart, CSiftPartDesc, CSiftPartSpec};
 use crate::f2::storage::meta::key_enc::SiftKeyValC;
 use crate::f2::storage::root::check::{CDynStats, CKllSec};
-use crate::f2::storage::root::host::F2rCall;
-
-pub(crate) unsafe fn sift_f2s3_chk_test_bump(tag: c_int, delta: c_int) {
-    let mut c = F2rCall::new().with_i([i64::from(tag), i64::from(delta)]);
-    unsafe { c.jt_void(1) };
-}
-
-pub unsafe fn sift_f2s3_chk_mcxt_create_try(
-    name: *const c_char,
-    out: *mut *mut c_void,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    let mut c = F2rCall::new().with_ptrs([name.cast_mut().cast()]);
-    let st = unsafe { c.jt(2, err) };
-    unsafe { *out = c.p[1] };
-    st
-}
 
 pub(crate) unsafe fn sift_f2s3_chk_mcxt_switch(cx: *mut c_void) -> *mut c_void {
     unsafe { crate::f2::storage::build::metadata_hooks::sift_f2d_mcxt_switch(cx.cast()).cast() }
@@ -52,23 +35,6 @@ pub(crate) unsafe fn sift_f2s3_chk_part_open_try(
         )
     };
     unsafe { *out = p.cast() };
-    st
-}
-
-pub(crate) unsafe fn sift_f2s3_chk_store_info_try(
-    rel: *mut c_void,
-    spec_out: *mut *const CSiftPartSpec,
-    read_wide_out: *mut *mut c_void,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    let mut c = F2rCall::new().with_ptrs([rel]);
-    let st = unsafe { c.jt(5, err) };
-    if !spec_out.is_null() {
-        unsafe { *spec_out = c.p[1].cast() };
-    }
-    if !read_wide_out.is_null() {
-        unsafe { *read_wide_out = c.p[2] };
-    }
     st
 }
 
@@ -259,20 +225,6 @@ pub(crate) unsafe fn sift_f2s3_chk_array_layout_try(
     }
 }
 
-pub(crate) unsafe fn sift_f2s3_chk_visit_wide_try(
-    rel: *mut c_void,
-    read_wide_fn: *mut c_void,
-    v: *const CGranuleView,
-    col: c_int,
-    nrows: c_int,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    let mut c = F2rCall::new()
-        .with_ptrs([rel, read_wide_fn, v.cast_mut().cast()])
-        .with_i([i64::from(col), i64::from(nrows)]);
-    unsafe { c.jt(12, err) }
-}
-
 pub(crate) unsafe fn sift_f2s3_chk_key_val_try(
     v: *const CGranuleView,
     col: c_int,
@@ -400,123 +352,6 @@ pub(crate) unsafe fn sift_f2s3_chk_dyn_stats_try(
     SiftStatus::Ok
 }
 
-pub(crate) unsafe fn sift_f2s3_chk_par_env(
-    rel: *mut c_void,
-    max_workers: *mut c_int,
-    can_par: *mut bool,
-    limit_out: *mut u32,
-) {
-    let mut c = F2rCall::new().with_ptrs([rel]);
-    unsafe {
-        c.jt_void(18);
-        *max_workers = c.i[0] as c_int;
-        *can_par = c.b[0];
-        *limit_out = c.u[0] as u32;
-    }
-}
-
-pub(crate) unsafe fn sift_f2s3_chk_par_run_try(
-    rel: *mut c_void,
-    units: *const c_void,
-    nunits: u32,
-    unit_sz: usize,
-    nworkers: c_int,
-    counts_out: *mut c_void,
-    ran_out: *mut bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    let mut c = F2rCall::new();
-    c.p[0] = rel;
-    c.p[1] = units.cast_mut();
-    c.u[0] = u64::from(nunits);
-    c.u[1] = unit_sz as u64;
-    c.i[0] = i64::from(nworkers);
-    c.p[2] = counts_out;
-    let st = unsafe { c.jt(19, err) };
-    unsafe { *ran_out = c.b[0] };
-    st
-}
-
-pub(crate) unsafe fn sift_f2s3_chk_heap_open_try(
-    index: *mut c_void,
-    heap_out: *mut *mut c_void,
-    snap_out: *mut *mut c_void,
-    cap_out: *mut i64,
-    moves_out: *mut *mut c_void,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    let mut c = F2rCall::new().with_ptrs([index]);
-    let st = unsafe { c.jt(20, err) };
-    unsafe {
-        *heap_out = c.p[1];
-        *snap_out = c.p[2];
-        *cap_out = c.i[0];
-        *moves_out = c.p[3];
-    }
-    st
-}
-
-pub(crate) unsafe fn sift_f2s3_chk_heap_close(
-    heap: *mut c_void,
-    snap: *mut c_void,
-    moves: *mut c_void,
-) {
-    let mut c = F2rCall::new().with_ptrs([heap, snap, moves]);
-    unsafe { c.jt_void(21) };
-}
-
-pub(crate) unsafe fn sift_f2s3_chk_index_scan_try(
-    heap: *mut c_void,
-    index: *mut c_void,
-    snap: *mut c_void,
-    tracker: *mut c_void,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    let mut c = F2rCall::new().with_ptrs([heap, index, snap, tracker]);
-    unsafe { c.jt(22, err) }
-}
-
-pub(crate) unsafe fn sift_f2s3_chk_heap_range_scan_try(
-    heap: *mut c_void,
-    index: *mut c_void,
-    snap: *mut c_void,
-    tracker: *mut c_void,
-    moves: *mut c_void,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    let mut c = F2rCall::new().with_ptrs([heap, index, snap, tracker, moves]);
-    unsafe { c.jt(23, err) }
-}
-
-pub(crate) unsafe fn sift_f2s3_chk_blocks_lock_try(
-    rel: *mut c_void,
-    held_out: *mut bool,
-    skip_out: *mut c_int,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    let mut c = F2rCall::new().with_ptrs([rel]);
-    let st = unsafe { c.jt(24, err) };
-    unsafe {
-        *held_out = c.b[0];
-        *skip_out = c.i[0] as c_int;
-    }
-    st
-}
-
-pub(crate) unsafe fn sift_f2s3_chk_blocks_unlock(rel: *mut c_void, held: bool) {
-    let mut c = F2rCall::new().with_ptrs([rel]).with_b([held]);
-    unsafe { c.jt_void(25) };
-}
-
-pub(crate) unsafe fn sift_f2s3_chk_blocks_notice(
-    rel: *mut c_void,
-    what: *const c_char,
-    why: *const c_char,
-) {
-    let mut c = F2rCall::new().with_ptrs([rel, what.cast_mut().cast(), why.cast_mut().cast()]);
-    unsafe { c.jt_void(26) };
-}
-
 pub(crate) unsafe fn sift_f2s3_chk_blocks_fsm_prep_try(
     rel: *mut c_void,
     ro_out: *mut bool,
@@ -531,10 +366,8 @@ pub(crate) unsafe fn sift_f2s3_chk_blocks_fsm_prep_try(
     };
     unsafe {
         crate::guard::run_ffi(err, || {
-            let mut c = F2rCall::new();
-            c.jt_void(27);
-            let ro = c.b[0];
-            let xid_unass = c.b[1];
+            let mut xid_unass = false;
+            let ro = sift_chk_read_only(&mut xid_unass);
             let mut leaks = false;
             if !ro {
                 meta_pool_drain_inner(rel)?;
@@ -551,4 +384,87 @@ pub(crate) unsafe fn sift_f2s3_chk_blocks_fsm_prep_try(
             Ok(())
         })
     }
+}
+
+pub(super) type ReadWideBlob =
+    unsafe extern "C" fn(*mut c_void, *const c_char, u32, u32, i16, *mut c_void) -> usize;
+
+unsafe extern "C" {
+    pub(crate) fn sift_f2s3_chk_test_bump(tag: c_int, delta: c_int);
+    pub fn sift_f2s3_chk_mcxt_create_try(
+        name: *const c_char,
+        out: *mut *mut c_void,
+        err: *mut SiftErrBuf,
+    ) -> SiftStatus;
+    pub(crate) fn sift_f2s3_chk_store_info_try(
+        rel: *mut c_void,
+        spec_out: *mut *const CSiftPartSpec,
+        read_wide_out: *mut Option<ReadWideBlob>,
+        err: *mut SiftErrBuf,
+    ) -> SiftStatus;
+    pub(crate) fn sift_f2s3_chk_visit_wide_try(
+        rel: *mut c_void,
+        read_wide_fn: ReadWideBlob,
+        v: *const CGranuleView,
+        col: c_int,
+        nrows: c_int,
+        err: *mut SiftErrBuf,
+    ) -> SiftStatus;
+    pub(crate) fn sift_f2s3_chk_par_env(
+        rel: *mut c_void,
+        max_workers: *mut c_int,
+        can_par: *mut bool,
+        limit_out: *mut u32,
+    );
+    pub(crate) fn sift_f2s3_chk_par_run_try(
+        rel: *mut c_void,
+        units: *const c_void,
+        nunits: u32,
+        unit_sz: usize,
+        nworkers: c_int,
+        counts_out: *mut c_void,
+        ran_out: *mut bool,
+        err: *mut SiftErrBuf,
+    ) -> SiftStatus;
+    pub(crate) fn sift_f2s3_chk_heap_open_try(
+        index: *mut c_void,
+        heap_out: *mut *mut c_void,
+        snap_out: *mut *mut c_void,
+        cap_out: *mut i64,
+        moves_out: *mut *mut c_void,
+        err: *mut SiftErrBuf,
+    ) -> SiftStatus;
+    pub(crate) fn sift_f2s3_chk_heap_close(
+        heap: *mut c_void,
+        snap: *mut c_void,
+        moves: *mut c_void,
+    );
+    pub(crate) fn sift_f2s3_chk_index_scan_try(
+        heap: *mut c_void,
+        index: *mut c_void,
+        snap: *mut c_void,
+        tracker: *mut c_void,
+        err: *mut SiftErrBuf,
+    ) -> SiftStatus;
+    pub(crate) fn sift_f2s3_chk_heap_range_scan_try(
+        heap: *mut c_void,
+        index: *mut c_void,
+        snap: *mut c_void,
+        tracker: *mut c_void,
+        moves: *mut c_void,
+        err: *mut SiftErrBuf,
+    ) -> SiftStatus;
+    pub(crate) fn sift_f2s3_chk_blocks_lock_try(
+        rel: *mut c_void,
+        held_out: *mut bool,
+        skip_out: *mut c_int,
+        err: *mut SiftErrBuf,
+    ) -> SiftStatus;
+    pub(crate) fn sift_f2s3_chk_blocks_unlock(rel: *mut c_void, held: bool);
+    pub(crate) fn sift_f2s3_chk_blocks_notice(
+        rel: *mut c_void,
+        what: *const c_char,
+        why: *const c_char,
+    );
+    fn sift_chk_read_only(xid_unassignable: *mut bool) -> bool;
 }

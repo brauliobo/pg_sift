@@ -1,5 +1,4 @@
 //! Rust-owned parallel scan morsel state and execution
-//! (replaces `MorselCx`, `par_morsel_*`, and `op 96..98` in `f2_root_pg_dml_maint.c`).
 
 use core::ffi::{c_int, c_void};
 use core::mem::zeroed;
@@ -14,7 +13,7 @@ use crate::f2::storage::abi::structs::CSiftF2PartPin;
 use crate::f2::storage::common::pg_mcxt_reset;
 use crate::f2::storage::l0::del_ops::pend::stamp::sift_pdel_idx_release;
 use crate::f2::storage::l0::gbuf::pin_cache::sift_f2_pin_release;
-use crate::f2::storage::root::host::F2rCall;
+
 use crate::f2::storage::root::scan::par_host::CSiftParPartRef;
 use crate::guard::run_ffi;
 use crate::host::sift_par_cdview_attach;
@@ -44,10 +43,7 @@ impl MorselCxRs {
     unsafe fn release_pin(&mut self) {
         let pin = self.pin;
         if !pin.is_null() {
-            let mut c = F2rCall::new()
-                .with_i([4])
-                .with_ptrs([pin.cast(), self.pin_slot.as_mut_ptr().cast()]);
-            unsafe { c.e_void(98) };
+            unsafe { f2e_morsel_detach(pin.cast(), self.pin_slot.as_mut_ptr().cast()) };
             unsafe { sift_f2_pin_release(pin.cast()) };
         }
     }
@@ -98,19 +94,28 @@ pub(super) unsafe fn par_morsel_begin_rs(
                 cdview_arg: ptr::null_mut(),
             });
             let raw = Box::into_raw(m);
-            let mut c = F2rCall::new();
-            c.p[0] = scan;
-            c.p[1] = sink.cast_mut();
-            c.p[2] = arg;
-            c.p[3] = leaves.cast_mut().cast();
-            c.i[0] = i64::from(nleaves);
-            c.p[4] = raw.cast();
-            c.p[5] = morsel_drop_cb as *mut c_void;
-            if let Err(e) = c.e_res(96) {
+            let mut recheck_out = false;
+            let mut part_cx_out = ptr::null_mut();
+            let mut part_out = ptr::null_mut();
+            if let Err(e) = crate::guard::host_try(|eb| {
+                f2e_morsel_init(
+                    scan,
+                    sink.cast_mut(),
+                    arg,
+                    leaves,
+                    nleaves,
+                    raw.cast(),
+                    morsel_drop_cb,
+                    &mut recheck_out,
+                    &mut part_cx_out,
+                    &mut part_out,
+                    eb,
+                )
+            }) {
                 drop(Box::from_raw(raw));
                 return Err(e);
             }
-            if c.b[0] {
+            if recheck_out {
                 drop(Box::from_raw(raw));
                 return Err(sift_host::SiftError::HostSqlState {
                     sqlstate: sift_col_am::am_orch::make_sqlstate(b'0', b'A', b'0', b'0', b'0') as u32,
@@ -119,17 +124,17 @@ pub(super) unsafe fn par_morsel_begin_rs(
                     hint: "Run the statement with sift.enable_agg = off: the heap decides such a qual.".to_owned(),
                 });
             }
-            (*raw).part_cx = c.p[6];
-            (*raw).cx_buf = c.p[7];
+            (*raw).part_cx = part_cx_out;
+            (*raw).cx_buf = part_out;
             Ok(())
         })
     }
 }
 
 unsafe fn get_morsel(scan: *mut c_void) -> *mut MorselCxRs {
-    let mut c = F2rCall::new().with_ptrs([scan]);
-    unsafe { c.e_void(97) };
-    c.p[1].cast()
+    let mut morsel = ptr::null_mut();
+    unsafe { f2e_morsel_get(scan, &mut morsel) };
+    morsel.cast()
 }
 
 pub(super) unsafe fn par_morsel_set_view_rs(scan: *mut c_void, view: *const u64) {
@@ -175,29 +180,27 @@ pub(super) unsafe fn par_morsel_run_rs(
             e.manifest_blk = r.manifest_blk;
             e.key_lo = r.key_lo;
 
-            let mut c = F2rCall::new();
-            c.i[0] = 0;
-            c.p[0] = scan;
-            c.u[0] = r.part_id;
-            c.u[1] = u64::from(r.pd_head);
-            c.p[1] = m.staged_px.cast_mut();
-            c.b[0] = !m.have_px || m.px_part_id != r.part_id;
-            if c.b[0] {
+            if !m.have_px || m.px_part_id != r.part_id {
                 sift_pdel_idx_release(m.px.cast(), m.staged_px.cast());
                 m.px = ptr::null_mut();
-            }
-            c.e_res(98)?;
-            if c.b[0] {
-                m.px = c.p[2];
+                crate::guard::host_try(|eb| {
+                    f2e_morsel_pending(
+                        scan,
+                        r.part_id,
+                        r.pd_head,
+                        m.staged_px.cast_mut(),
+                        &mut m.px,
+                        eb,
+                    )
+                })?;
+
                 m.px_part_id = r.part_id;
                 m.have_px = true;
             }
             if (r.hdr.flags & SIFT_PAR_PART_L0_SLAB) != 0 {
-                let mut sc = F2rCall::new()
-                    .with_i([1])
-                    .with_ptrs([scan, (&raw const e).cast_mut().cast(), m.px])
-                    .with_u([u64::from(r.l0_head)]);
-                return sc.e_res(98);
+                return crate::guard::host_try(|eb| {
+                    f2e_morsel_slab(scan, (&raw const e).cast_mut().cast(), m.px, r.l0_head, eb)
+                });
             }
             if m.pin.is_null() || m.part_gen != r.desc.part_gen || m.part_id != r.part_id {
                 let tail_backed = (r.entry_flags & SIFT_PARTENTRY_TAIL_BACKED) != 0;
@@ -217,12 +220,18 @@ pub(super) unsafe fn par_morsel_run_rs(
                     let base = if !m.view.is_null() {
                         m.view
                     } else if !m.cdview_read.is_null() {
-                        let mut rc = F2rCall::new()
-                            .with_i([5])
-                            .with_ptrs([m.cdview_read.cast_mut(), m.cdview_arg, m.part_cx])
-                            .with_u([u64::from(r.cd_view_off)]);
-                        rc.e_res(98)?;
-                        rc.p[3]
+                        let mut data_out = ptr::null_mut();
+                        crate::guard::host_try(|eb| {
+                            f2e_morsel_delta(
+                                m.cdview_read.cast_mut(),
+                                m.cdview_arg,
+                                m.part_cx,
+                                r.cd_view_off,
+                                &mut data_out,
+                                eb,
+                            )
+                        })?;
+                        data_out
                     } else {
                         ptr::null()
                     };
@@ -232,27 +241,103 @@ pub(super) unsafe fn par_morsel_run_rs(
                 m.desc = r.desc;
                 m.part_gen = r.desc.part_gen;
                 m.part_id = r.part_id;
-                let mut oc = F2rCall::new();
-                oc.i[0] = 2;
-                oc.p[0] = scan;
-                oc.p[1] = (&raw mut m.desc).cast();
-                oc.p[2] = m.pin_slot.as_mut_ptr().cast();
-                oc.p[3] = m.part_cx;
-                oc.p[4] = (&raw const e).cast_mut().cast();
-                oc.p[5] = (&raw const tv).cast_mut().cast();
-                oc.p[6] = m.cx_buf;
-                oc.u[0] = r.part_id;
-                oc.u[1] = r.manifest_ver;
-                oc.p[7] = (&raw mut m.pin).cast();
-                oc.e_res(98)?;
-                m.open = oc.b[0];
+                let mut opened_out = false;
+                crate::guard::host_try(|eb| {
+                    f2e_morsel_open(
+                        scan,
+                        (&raw mut m.desc).cast(),
+                        m.pin_slot.as_mut_ptr().cast(),
+                        m.part_cx,
+                        (&raw const e).cast_mut().cast(),
+                        (&raw const tv).cast_mut().cast(),
+                        m.cx_buf,
+                        r.part_id as u32,
+                        r.manifest_ver,
+                        (&raw mut m.pin).cast(),
+                        &mut opened_out,
+                        eb,
+                    )
+                })?;
+                m.open = opened_out;
             }
-            let mut rc = F2rCall::new()
-                .with_i([3])
-                .with_ptrs([scan, m.pin.cast(), m.cx_buf, m.px])
-                .with_u([u64::from(r.g_base + first), u64::from(n)])
-                .with_b([m.open]);
-            rc.e_res(98)
+
+            crate::guard::host_try(|eb| {
+                f2e_morsel_span(
+                    scan,
+                    m.pin.cast(),
+                    m.cx_buf,
+                    m.px,
+                    r.g_base + first,
+                    n,
+                    m.open,
+                    eb,
+                )
+            })
         })
     }
+}
+
+unsafe extern "C" {
+    fn f2e_morsel_span(
+        scan: *mut c_void,
+        pin: *mut c_void,
+        part: *mut c_void,
+        pending: *mut c_void,
+        first: u32,
+        count: u32,
+        opened: bool,
+        err: *mut SiftErrBuf,
+    ) -> SiftStatus;
+    fn f2e_morsel_open(
+        scan: *mut c_void,
+        desc: *mut c_void,
+        slot: *mut c_void,
+        cx: *mut c_void,
+        entry: *mut c_void,
+        tail: *mut c_void,
+        part: *mut c_void,
+        part_id: u32,
+        version: u64,
+        held: *mut c_void,
+        opened: *mut bool,
+        err: *mut SiftErrBuf,
+    ) -> SiftStatus;
+    fn f2e_morsel_delta(
+        read: *mut c_void,
+        arg: *mut c_void,
+        cx: *mut c_void,
+        offset: u32,
+        data: *mut *mut c_void,
+        err: *mut SiftErrBuf,
+    ) -> SiftStatus;
+    fn f2e_morsel_slab(
+        scan: *mut c_void,
+        entry: *mut c_void,
+        pending: *mut c_void,
+        head: u32,
+        err: *mut SiftErrBuf,
+    ) -> SiftStatus;
+    fn f2e_morsel_pending(
+        scan: *mut c_void,
+        part_id: u64,
+        head: u32,
+        staged: *mut c_void,
+        pending: *mut *mut c_void,
+        err: *mut SiftErrBuf,
+    ) -> SiftStatus;
+    fn f2e_morsel_get(scan: *mut c_void, morsel: *mut *mut c_void);
+    fn f2e_morsel_init(
+        scan: *mut c_void,
+        sink: *mut c_void,
+        arg: *mut c_void,
+        leaves: *const i32,
+        n: i32,
+        morsel: *mut c_void,
+        drop_cb: unsafe extern "C" fn(*mut c_void),
+        recheck: *mut bool,
+        part_cx: *mut *mut c_void,
+        part: *mut *mut c_void,
+        err: *mut SiftErrBuf,
+    ) -> SiftStatus;
+    fn f2e_morsel_detach(pin: *mut c_void, slot: *mut c_void);
 }

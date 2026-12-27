@@ -522,7 +522,7 @@ pub(crate) unsafe fn check_part_impl(
     let gran_cx = unsafe { create_mcxt(c"sift f2 check granule")? };
     let col_cx = unsafe { create_mcxt(c"sift f2 check column")? };
 
-    let mut read_wide = ptr::null_mut();
+    let mut read_wide = None;
     if !unsafe { crate::f2::manifest::core_f2_wrap_pg::sift_f2_pg_rel_is_derived(rel) } {
         // SAFETY: `sift_f2s3_chk_store_info_try` uses `SIFT_HOST_TRY`.
         let st =

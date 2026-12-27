@@ -49,6 +49,25 @@ host_pg/bm25_pg_runtime.c	allocate*10	bm25_exec_a
 host_pg/bm25_pg_runtime.c	callback	bm25_regex_free rs_drop_cb
 host_pg/bm25_pg_runtime.c	loop	bm25_raise
 host_pg/bm25_pg_runtime.c	write*2	bm25_exec_b
+host_pg/col_keystore_catalog_pg.c	allocate	sift_ks_needs
+host_pg/col_keystore_catalog_pg.c	allocate loop	sift_cm_dep_scan
+host_pg/col_misc_pg_keystore.c		sift_ks_drop_page_events sift_ks_visit
+host_pg/col_misc_pg_keystore.c	allocate	sift_ks_repalloc_try
+host_pg/col_misc_pg_keystore.c	allocate callback	vs_scan_begin
+host_pg/col_misc_pg_keystore.c	allocate*2	sift_ks_read_run_try
+host_pg/col_misc_pg_keystore.c	callback	ks_dir_edit_cb vs_cluster vs_est vs_getnext vs_new_loc vs_scan_end
+host_pg/col_misc_pg_keystore.c	read	ks_hdr_extents sift_ks_drop_file_read_try
+host_pg/col_misc_pg_keystore.c	sql	sift_col_value_store_drop_unused sift_values_handler
+host_pg/col_misc_pg_keystore.c	write	sift_ks_drop_file_write_try
+host_pg/col_scope_journal_pg.c	allocate	sift_sc_create_journal
+host_pg/col_scope_journal_pg.c	allocate loop	sift_sc_managed_journals
+host_pg/col_scope_journal_pg.c	allocate*7 loop*6	sift_scope_journal_fill
+host_pg/col_scope_journal_pg.c	callback	jphase_ctx
+host_pg/col_scope_journal_pg.c	loop	jprog_restore row_desc sift_sc_validate_finish sift_sc_validate_group
+host_pg/col_scope_journal_pg.c	loop*2	fill_row scan_journal_rows
+host_pg/col_scope_pg.c		sift_sc_parent
+host_pg/col_scope_pg.c	allocate	member_of_group sift_sc_names
+host_pg/col_scope_pg.c	loop	sift_sc_group_members sift_sc_predicate_attrs
 host_pg/core_entry_pg.c	allocate loop*5 read*3	sift_pg_core_op
 host_pg/core_entry_pg.c	loop	adjust_indexes
 host_pg/core_entry_pg.c	sql	sift_handler
@@ -114,18 +133,57 @@ host_pg/f2_cube_pg_leaf.c		f2a_phase_visit
 host_pg/f2_cube_pg_leaf.c	allocate*2 loop	f2a_pg_op_a
 host_pg/f2_cube_pg_leaf.c	loop	f2a_cow_touched_fallback_cb f2a_pg_op_b f2a_remap_mmask
 host_pg/f2_cube_pg_leaf.c	sql	sift_scope_section_sizes sift_scope_stats
-host_pg/f2_journal_tail_pg.c		f2jt_tail_exec
-host_pg/f2_journal_tail_pg.c	allocate*3 loop*5	f2jt_jrnl_exec
-host_pg/f2_journal_tail_pg.c	loop	chk_heap_flush_recheck f2jt_chk_exec jrnl_find_indkey
+host_pg/f2_journal_pg.c	allocate	sift_jrnl_index_oids
+host_pg/f2_journal_pg.c	allocate*2 loop	sift_jrnl_edges
+host_pg/f2_journal_pg.c	loop	jrnl_find_indkey sift_f2s3_jrnl_changed_attrs_try sift_f2s3_jrnl_hear_check_try sift_f2s3_jrnl_strong_rand_u64_try sift_f2s3_jrnl_visit sift_jrnl_explicit sift_jrnl_has_consumer
+host_pg/f2_journal_tail_pg.c		sift_f2s3_tail_visit
+host_pg/f2_journal_tail_pg.c	loop	chk_heap_flush_recheck sift_f2s3_chk_par_run_try
 host_pg/f2_journal_tail_pg.c	loop*2	sift_scope_meta_fit
 host_pg/f2_pg_prims.c		sift_f2_pg_xform_visit
-host_pg/f2_root_pg.c	allocate*14 loop*25 read*4 write	f2r_exec
-host_pg/f2_root_pg.c	loop	cost_prefix_sel trk_extract_leaf
-host_pg/f2_root_pg.c	read	lock_meta
-host_pg/f2_root_pg_dml_maint.c	allocate*14 loop*7	f2e_scan_storage_exec
-host_pg/f2_root_pg_dml_maint.c	allocate*6 loop*2 read*2	f2e_dml_maint_exec
-host_pg/f2_root_pg_dml_maint.c	loop	f2e_emit_fields hp_probe_gone mt_chk_run mt_derived_parts_cb wr_log_older_snaps
-host_pg/f2_root_pg_dml_maint.c	sql	sift_shrink_detail
+host_pg/f2_root_cost_pg.c		f2r_cost_visit
+host_pg/f2_root_cost_pg.c	allocate	f2r_column_clauses f2r_planner_indexes
+host_pg/f2_root_cost_pg.c	allocate*2	f2r_ordered_paths
+host_pg/f2_root_cost_pg.c	callback	ord_pathlist
+host_pg/f2_root_cost_pg.c	loop	cost_items cost_prefix_sel f2r_array_values f2r_compare_path
+host_pg/f2_root_cost_pg.c	loop*2	f2r_cost_inputs
+host_pg/f2_root_hear_pg.c	loop	f2r_seal_state
+host_pg/f2_root_pg.c		f2r_visit_admit_directory f2r_visit_fingerprint f2r_visit_load f2r_visit_plan_scope_map_get f2r_visit_plan_scope_map_put
+host_pg/f2_root_pg.c	loop	f2r_read_scope_map f2r_write_scope_map
+host_pg/f2_root_pg.c	loop*2	f2r_write_pages
+host_pg/f2_root_pg.c	read	f2r_test_init_hash f2r_try_meta_lock lock_meta
+host_pg/f2_root_pg.c	read write	f2r_seal_init
+host_pg/f2_root_pg_dml_maint.c	allocate	f2e_vac_prepare
+host_pg/f2_root_pg_dml_maint.c	allocate*2	f2e_bulk_begin sift_f2s3_hp_begin_try
+host_pg/f2_root_pg_dml_maint.c	loop	f2e_vac_dead hp_probe_gone wr_log_older_snaps
+host_pg/f2_root_pg_dml_maint.c	loop read*2	f2e_probe_next
+host_pg/f2_root_pg_inspect.c	allocate	f2e_worker_state
+host_pg/f2_root_pg_inspect.c	loop	check_delta f2e_check_relation f2e_emit mt_derived_parts_cb
+host_pg/f2_root_pg_inspect.c	sql	sift_col_granules sift_index_size_breakdown sift_shrink_detail
+host_pg/f2_root_pg_pack.c		f2e_pack_track sift_f2s3_pack_visit
+host_pg/f2_root_pg_pack.c	allocate	f2e_pack_begin
+host_pg/f2_root_pg_parallel.c		f2e_stream_note
+host_pg/f2_root_pg_parallel.c	allocate	f2e_parallel_spans
+host_pg/f2_root_pg_parallel.c	allocate*2	f2e_morsel_init
+host_pg/f2_root_pg_pin.c	allocate	f2e_pin_predicates sift_f2s3_pin_win_init_cx_try
+host_pg/f2_root_pg_pin.c	allocate loop	f2e_pin_reserve
+host_pg/f2_root_pg_pin.c	allocate*2	sift_f2s3_pin_win_attach_part_try
+host_pg/f2_root_pg_pin.c	allocate*2 loop	sift_f2s3_pin_win_table_preds_try
+host_pg/f2_root_pg_pin.c	loop	f2e_pin_eligible sift_f2s3_pin_win_drain_batch_try sift_f2s3_pin_win_json_has_kinds sift_f2s3_pin_win_take_check_try
+host_pg/f2_root_pg_scan.c		f2e_loc_begin f2e_loc_candidates sift_f2s3_loc_visit_build sift_f2s3_par_visit_window sift_f2s3_slab_visit_keep
+host_pg/f2_root_pg_scan.c	allocate	f2e_slab_part
+host_pg/f2_root_pg_scan.c	loop	f2e_slab_visible
+host_pg/f2_root_pg_storage.c	allocate	f2e_wrap scope_copy
+host_pg/f2_root_plan_pg.c		f2r_journal_info f2r_swap_origin
+host_pg/f2_root_plan_pg.c	allocate	f2r_copy_sample
+host_pg/f2_root_plan_pg.c	loop	f2r_candidates f2r_native_order f2r_parents f2r_scan_range f2r_visit_stored
+host_pg/f2_root_plan_pg.c	loop*2	f2r_sample_values
+host_pg/f2_root_rel_pg.c	allocate loop	f2r_rename_hash
+host_pg/f2_root_rel_pg.c	allocate loop*3	f2r_make_row
+host_pg/f2_root_rel_pg.c	allocate*4 loop*2	f2r_build_rel
+host_pg/f2_root_rel_pg.c	loop	f2r_key_values
+host_pg/f2_root_track_pg.c	allocate	f2r_recursive_track f2r_reset_track
+host_pg/f2_root_track_pg.c	allocate loop	f2r_track_target
+host_pg/f2_root_track_pg.c	loop	f2r_extract_key
 host_pg/f2_scope_pg_reads.c	allocate*2	f2s_op_b_storage
 host_pg/f2_scope_pg_reads.c	allocate*2 read write	f2s_op_b_exec
 host_pg/f2_scope_pg_reads.c	callback	pg_map_peak_cb pg_pred_free

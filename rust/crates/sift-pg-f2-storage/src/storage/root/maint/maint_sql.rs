@@ -1,5 +1,4 @@
 //! Rust-owned maintenance SQL functions (`SIFT_SQL_SPACE`..`SIFT_SQL_CLUSTERING`)
-//! and inspect SRF/row emission (replaces `op 48`, `op 49`, `op 71..74` in `f2_root_pg_dml_maint.c`).
 
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
@@ -29,7 +28,7 @@ use crate::f2::storage::granule::api::{
 use crate::f2::storage::part::base::format_exports::sift_r3_part_open_desc;
 use crate::f2::storage::part::base::read::sift_r3_part_blocks;
 use crate::f2::storage::part::base::sift_part_section;
-use crate::f2::storage::root::host::F2rCall;
+
 use crate::f2::storage::root::maint::inspect::{
     sift_f2s3_insp_block_cause_rs, sift_f2s3_insp_cat_name_rs,
 };
@@ -161,23 +160,15 @@ pub(crate) unsafe fn emit_fields(
     rsi: *mut c_void,
     fs: &[F2eField],
 ) -> Result<usize, SiftError> {
-    let mut c = F2rCall::new();
-    c.i[0] = 1;
-    c.p[0] = fcinfo;
-    c.p[1] = rsi;
-    c.p[2] = fs.as_ptr().cast_mut().cast();
-    c.i[1] = fs.len() as i64;
-    unsafe { c.e_res(49) }?;
-    Ok(c.u[0] as usize)
+    let mut result_out = 0;
+    unsafe { host_try(|eb| f2e_emit(fcinfo, rsi, fs.as_ptr(), fs.len(), &mut result_out, eb)) }?;
+    Ok(result_out)
 }
 
-unsafe fn srf_init(fcinfo: *mut c_void, check_kind: i64) -> Result<*mut c_void, SiftError> {
-    let mut c = F2rCall::new();
-    c.i[0] = 2;
-    c.p[0] = fcinfo;
-    c.i[1] = check_kind;
-    unsafe { c.e_res(49) }?;
-    Ok(c.p[1])
+unsafe fn srf_init(fcinfo: *mut c_void, check_kind: i32) -> Result<*mut c_void, SiftError> {
+    let mut result_out = ptr::null_mut();
+    unsafe { host_try(|eb| f2e_srf(fcinfo, check_kind, &mut result_out, eb)) }?;
+    Ok(result_out)
 }
 
 struct RelCloseGuard {
@@ -189,22 +180,19 @@ struct RelCloseGuard {
 impl Drop for RelCloseGuard {
     fn drop(&mut self) {
         if !self.rel.is_null() {
-            let mut c = F2rCall::new()
-                .with_i([3])
-                .with_ptrs([self.rel])
-                .with_b([self.is_index]);
-            unsafe { c.e_void(49) };
+            unsafe { f2e_close(self.rel, self.is_index, ptr::null_mut()) };
         }
     }
 }
 
-unsafe fn open_f2(fcinfo: *mut c_void, mode: i64) -> Result<RelCloseGuard, SiftError> {
-    let mut c = F2rCall::new().with_i([0, mode]).with_ptrs([fcinfo]);
-    unsafe { c.e_res(49) }?;
+unsafe fn open_f2(fcinfo: *mut c_void, mode: i32) -> Result<RelCloseGuard, SiftError> {
+    let mut index_out = ptr::null_mut();
+    let mut blocks = 0;
+    unsafe { host_try(|eb| f2e_open(fcinfo, mode, &mut index_out, &mut blocks, eb)) }?;
     Ok(RelCloseGuard {
-        rel: c.p[1],
-        is_index: mode == 0 || mode == 1,
-        nblocks: c.u[0] as u32,
+        rel: index_out,
+        is_index: mode == 0,
+        nblocks: blocks,
     })
 }
 
@@ -222,22 +210,30 @@ pub(super) unsafe fn maint_leaves_emit_close_rs(
                 is_index: true,
                 nblocks: 0,
             };
-            let mut rc = F2rCall::new().with_i([12]).with_ptrs([fcinfo]);
-            rc.e_res(49)?;
-            let rsi = rc.p[1];
+            let mut result_out = ptr::null_mut();
+            f2e_result_info(fcinfo, &mut result_out);
+            let rsi = result_out;
             for k in 0..(ncols.max(0) as usize) {
-                let mut kc = F2rCall::new();
-                kc.i[0] = 13;
-                kc.p[0] = index;
-                kc.i[1] = k as i64;
-                kc.e_res(49)?;
+                let mut scalar_out = false;
+                let mut path = ptr::null();
+                let mut type_name = ptr::null();
+                host_try(|eb| {
+                    f2e_leaf(
+                        index,
+                        k as i32,
+                        &mut scalar_out,
+                        &mut path,
+                        &mut type_name,
+                        eb,
+                    )
+                })?;
                 let r = &*lc.add(k);
-                let kind = if kc.b[0] { c"scalar" } else { c"group" };
+                let kind = if scalar_out { c"scalar" } else { c"group" };
                 let fs = [
                     F2eField::i32(k as i32),
-                    F2eField::cstr(kc.p[1].cast()),
+                    F2eField::cstr(path.cast()),
                     F2eField::cstr(kind.as_ptr()),
-                    F2eField::cstr(kc.p[2].cast()),
+                    F2eField::cstr(type_name.cast()),
                     F2eField::i64(r.nconst),
                     F2eField::i64(r.nfor),
                     F2eField::i64(r.npack),
@@ -300,14 +296,11 @@ pub(super) unsafe fn insp_emit_sections_rs(
         run_ffi(err, || {
             let rsi = srf_init(fcinfo, 2)?;
             for i in 0..(nleaf.max(0) as usize) {
-                let mut kc = F2rCall::new();
-                kc.i[0] = 14;
-                kc.p[0] = rel;
-                kc.i[1] = i as i64;
-                kc.e_res(49)?;
+                let mut name_out = ptr::null();
+                host_try(|eb| f2e_column_name(rel, i as i32, &mut name_out, eb))?;
                 let fs = [
                     F2eField::cstr(c"chunks".as_ptr()),
-                    F2eField::cstr(kc.p[1].cast()),
+                    F2eField::cstr(name_out.cast()),
                     F2eField::i64(*leaf.add(i) as i64),
                 ];
                 let _ = emit_fields(fcinfo, rsi, &fs)?;
@@ -335,26 +328,42 @@ pub(super) unsafe fn insp_shrink_detail_rs(
 ) -> SiftStatus {
     unsafe {
         run_ffi(err, || {
-            let mut c = F2rCall::new()
-                .with_i([19])
-                .with_ptrs([fcinfo, rel])
-                .with_b([is_empty]);
-            c.e_res(49)?;
+            let mut blocks = 0;
+            let mut min_safe = 0;
+            let mut horizon = 0;
+            let mut standby_hz = 0;
+            let mut vac_reading = false;
+            let mut standby_blocks = false;
+            let mut blocker = ptr::null();
+            let mut tail_out = ptr::null();
+            let mut policy_out = ptr::null();
+            host_try(|eb| {
+                f2e_shrink(
+                    fcinfo,
+                    rel,
+                    is_empty,
+                    &mut blocks,
+                    &mut min_safe,
+                    &mut horizon,
+                    &mut standby_hz,
+                    &mut vac_reading,
+                    &mut standby_blocks,
+                    &mut blocker,
+                    &mut tail_out,
+                    &mut policy_out,
+                    eb,
+                )
+            })?;
             *isnull_out = is_empty;
             if is_empty {
                 *datum_out = 0;
                 return Ok(());
             }
             let m = read_meta_inner(rel)?;
-            let blocks = c.u[0];
-            let min_safe = c.u[1];
-            let horizon = c.u[2];
-            let standby_hz = c.u[3];
-            let vac_reading = c.b[1];
-            let standby_blocks = c.b[2];
-            let blk: *const c_char = c.p[2].cast();
-            let tname: *const c_char = c.p[3].cast();
-            let policy: *const c_char = c.p[4].cast();
+
+            let blk: *const c_char = blocker.cast();
+            let tname: *const c_char = tail_out.cast();
+            let policy: *const c_char = policy_out.cast();
             let cause = sift_f2s3_insp_block_cause_rs(
                 blocks,
                 vac_reading,
@@ -379,6 +388,14 @@ pub(super) unsafe fn insp_shrink_detail_rs(
     }
 }
 
+unsafe extern "C" fn emit_derived_granules(
+    rel: *mut c_void,
+    id: u64,
+    desc: *const CSiftPartDesc,
+    arg: *mut c_void,
+) {
+    unsafe { sift_f2_granules_emit_part(rel, id, desc.cast(), arg) };
+}
 pub(super) unsafe fn insp_granules_run_rs(
     fcinfo: *mut c_void,
     rel: *mut c_void,
@@ -391,14 +408,13 @@ pub(super) unsafe fn insp_granules_run_rs(
         run_ffi(err, || {
             let rsi = srf_init(fcinfo, 3)?;
             if is_proj && major == SIFT_FORMAT2_MAJOR {
-                let mut gc = F2rCall::new().with_ptrs([rel]).with_b([true]);
-                gc.e_res(62)?;
-                let guarded = gc.b[1];
-                let mut dc =
-                    F2rCall::new().with_ptrs([rel, sift_f2_granules_emit_part as *mut c_void, rsi]);
-                let res = dc.e_res(68);
-                let mut uc = F2rCall::new().with_ptrs([rel]).with_b([guarded]);
-                uc.e_void(63);
+                let mut guarded = false;
+                let mut blocks = 0;
+                host_try(|eb| f2e_guard(rel, true, &mut guarded, &mut blocks, eb))?;
+
+                let res = host_try(|eb| f2e_derived_parts(rel, emit_derived_granules, rsi, eb));
+
+                f2e_unguard(rel, guarded);
                 res?;
             } else if !is_derived && major == SIFT_FORMAT2_MAJOR {
                 sift_f2_granules_walk_manifest(rel, rsi);
@@ -422,8 +438,7 @@ unsafe extern "C" fn extent_collect_cb(
 unsafe fn open_worker_or_null(fcinfo: *mut c_void) -> Result<Option<RelCloseGuard>, SiftError> {
     let g = unsafe { open_f2(fcinfo, 2)? };
     if g.rel.is_null() {
-        let mut nc = F2rCall::new().with_i([7]).with_ptrs([fcinfo]);
-        unsafe { nc.e_void(49) };
+        unsafe { f2e_set_null(fcinfo) };
         return Ok(None);
     }
     Ok(Some(g))
@@ -490,11 +505,15 @@ pub(super) unsafe fn maint_sql_dispatch_rs(
         run_ffi(err, || {
             *datum_out = 0;
             if fn_id == SIFT_SQL_CLUSTERING || fn_id == SIFT_SQL_MAINTAIN {
-                let mut c = F2rCall::new()
-                    .with_i([if fn_id == SIFT_SQL_CLUSTERING { 10 } else { 11 }])
-                    .with_ptrs([fcinfo]);
-                c.e_res(49)?;
-                *datum_out = c.u[0] as usize;
+                let mut result_out = 0;
+                host_try(|eb| {
+                    if fn_id == SIFT_SQL_CLUSTERING {
+                        f2e_clustering(fcinfo, &mut result_out, eb)
+                    } else {
+                        f2e_maintain(fcinfo, &mut result_out, eb)
+                    }
+                })?;
+                *datum_out = result_out;
                 return Ok(());
             }
             if fn_id == SIFT_SQL_EXTENTS {
@@ -564,10 +583,10 @@ pub(super) unsafe fn maint_sql_dispatch_rs(
                 host_try(|eb| {
                     sift_rs_fsm_shrink_block(g.rel, u16::from(m.shrink_blocked), &mut why, eb)
                 })?;
-                let mut nc = F2rCall::new().with_i([5, i64::from(why)]);
-                nc.e_void(49);
+                let mut name_out = ptr::null();
+                f2e_shrink_name(why, &mut name_out);
                 let fs = [
-                    F2eField::opt(why != 0, F2eField::cstr(nc.p[0].cast())),
+                    F2eField::opt(why != 0, F2eField::cstr(name_out.cast())),
                     F2eField::opt(m.last_shrink_at != 0, F2eField::ts(m.last_shrink_at)),
                 ];
                 *datum_out = emit_fields(fcinfo, ptr::null_mut(), &fs)?;
@@ -640,12 +659,12 @@ pub(super) unsafe fn maint_sql_dispatch_rs(
                     return Ok(());
                 };
                 let m = read_meta_inner(g.rel)?;
-                let mut jc = F2rCall::new().with_i([6, i64::from(m.maint_ok_job)]);
-                jc.e_void(49);
+                let mut name_out = ptr::null();
+                f2e_job_name(m.maint_ok_job as i32, &mut name_out);
                 let ok_at = m.maint_ok_at != 0;
                 let fs = [
                     F2eField::opt(ok_at, F2eField::ts(m.maint_ok_at)),
-                    F2eField::opt(ok_at, F2eField::cstr(jc.p[0].cast())),
+                    F2eField::opt(ok_at, F2eField::cstr(name_out.cast())),
                     F2eField::opt(ok_at, F2eField::i64(i64::from(m.maint_ok_ms))),
                     F2eField::i64(i64::from(m.failures_total)),
                 ];
@@ -654,10 +673,22 @@ pub(super) unsafe fn maint_sql_dispatch_rs(
             }
             if fn_id == SIFT_SQL_REFRESH || fn_id == SIFT_SQL_TRACKING {
                 let g = open_f2(fcinfo, 0)?;
-                let mut tc = F2rCall::new()
-                    .with_i([if fn_id == SIFT_SQL_REFRESH { 9 } else { 15 }])
-                    .with_ptrs([g.rel]);
-                tc.e_res(49)?;
+                let mut enabled_out = false;
+                let mut active_out = false;
+                let mut sealed_out = false;
+                host_try(|eb| {
+                    if fn_id == SIFT_SQL_REFRESH {
+                        f2e_check_maintain(g.rel, eb)
+                    } else {
+                        f2e_tracking(
+                            g.rel,
+                            &mut enabled_out,
+                            &mut active_out,
+                            &mut sealed_out,
+                            eb,
+                        )
+                    }
+                })?;
                 *datum_out = if fn_id == SIFT_SQL_REFRESH {
                     emit_fields(
                         fcinfo,
@@ -669,10 +700,10 @@ pub(super) unsafe fn maint_sql_dispatch_rs(
                         fcinfo,
                         ptr::null_mut(),
                         &[
-                            F2eField::bool(tc.b[0]),
-                            F2eField::bool(tc.b[1]),
-                            F2eField::bool(tc.b[2]),
-                            F2eField::bool(tc.b[2]),
+                            F2eField::bool(enabled_out),
+                            F2eField::bool(active_out),
+                            F2eField::bool(sealed_out),
+                            F2eField::bool(sealed_out),
                         ],
                     )?
                 };
@@ -718,8 +749,9 @@ pub(super) unsafe fn maint_sql_dispatch_rs(
                     }
                     Ok(true)
                 })?;
-                let mut ic = F2rCall::new().with_i([4]).with_ptrs([g.rel]);
-                ic.e_res(49)?;
+                let mut ncols_out = 0;
+                let mut simd = ptr::null();
+                host_try(|eb| f2e_schema(g.rel, &mut ncols_out, &mut simd, eb))?;
                 let fs = [
                     F2eField::i64(i64::from(g.nblocks)),
                     F2eField::i64(i64::from(m.high_water)),
@@ -735,9 +767,9 @@ pub(super) unsafe fn maint_sql_dispatch_rs(
                     F2eField::i64(m.total_bytes as i64),
                     F2eField::i64(granules),
                     F2eField::i32(cnt.slabs as i32),
-                    F2eField::i32(ic.i[1] as i32),
+                    F2eField::i32(ncols_out),
                     F2eField::null(),
-                    F2eField::cstr(ic.p[1].cast()),
+                    F2eField::cstr(simd.cast()),
                     F2eField::i64(preagg_bytes),
                     F2eField::i64(preagg_units),
                 ];
@@ -752,47 +784,66 @@ pub(super) unsafe fn maint_sql_dispatch_rs(
                     let t = *tgt.get_or_insert_with(|| {
                         sift_compact_pressure_target(all_ents.cast(), n_all)
                     });
-                    let mut pc = F2rCall::new();
-                    pc.i[0] = 16;
-                    pc.p[0] = g.rel;
-                    pc.p[1] = pd.cast();
-                    pc.i[1] = i64::from(np);
-                    pc.u[0] = (*e).part_id;
-                    pc.b[0] = (*e).part_id == t;
-                    pc.e_res(49)?;
-                    groups += pc.i[2];
+                    let mut groups_out = 0;
+                    host_try(|eb| {
+                        f2e_plan_cut(
+                            g.rel,
+                            pd.cast(),
+                            np,
+                            (*e).part_id,
+                            (*e).part_id == t,
+                            &mut groups_out,
+                            eb,
+                        )
+                    })?;
+                    groups += i64::from(groups_out);
                     Ok(())
                 })?;
                 if groups == 0 {
-                    let mut nc = F2rCall::new().with_i([7]).with_ptrs([fcinfo]);
-                    nc.e_void(49);
+                    f2e_set_null(fcinfo);
                 } else {
                     let msg = CString::new(format!("{groups} groups of parts to compact"))
                         .unwrap_or_default();
-                    let mut tc = F2rCall::new()
-                        .with_i([8])
-                        .with_ptrs([msg.as_ptr().cast_mut().cast()]);
-                    tc.e_res(49)?;
-                    *datum_out = tc.u[0] as usize;
+                    let mut result_out = 0;
+                    host_try(|eb| f2e_text(msg.as_ptr(), &mut result_out, eb))?;
+                    *datum_out = result_out;
                 }
                 return Ok(());
             }
             if fn_id == SIFT_SQL_MAINTENANCE_STATUS {
                 let g = open_f2(fcinfo, 0)?;
                 let m = read_meta_inner(g.rel)?;
-                let mut sc = F2rCall::new().with_i([17]).with_ptrs([g.rel]);
-                sc.e_res(49)?;
+                let mut heap_out = 0;
+                let mut blockers = 0;
+                let mut has_stats = false;
+                let mut vacuumed = false;
+                let mut last_vacuum = 0;
+                let mut changes = 0;
+                let mut threshold = 0;
+                host_try(|eb| {
+                    f2e_maint_status(
+                        g.rel,
+                        &mut heap_out,
+                        &mut blockers,
+                        &mut has_stats,
+                        &mut vacuumed,
+                        &mut last_vacuum,
+                        &mut changes,
+                        &mut threshold,
+                        eb,
+                    )
+                })?;
                 let fs = [
-                    F2eField::oid(sc.u[0] as u32),
-                    F2eField::opt(sc.b[1], F2eField::ts(sc.i[1])),
-                    F2eField::opt(sc.b[0], F2eField::i64(sc.i[2])),
-                    F2eField::opt(sc.b[0], F2eField::i64(sc.i[3])),
+                    F2eField::oid(heap_out),
+                    F2eField::opt(vacuumed, F2eField::ts(last_vacuum)),
+                    F2eField::opt(has_stats, F2eField::i64(changes)),
+                    F2eField::opt(has_stats, F2eField::i64(threshold)),
                     F2eField::null(),
                     F2eField::opt(
                         m.maint_requested_at != 0,
                         F2eField::ts(m.maint_requested_at),
                     ),
-                    F2eField::raw(sc.u[1]),
+                    F2eField::raw(blockers),
                 ];
                 *datum_out = emit_fields(fcinfo, ptr::null_mut(), &fs)?;
                 return Ok(());
@@ -810,32 +861,50 @@ pub(super) unsafe fn maint_sql_dispatch_rs(
                     parts = cnt.parts;
                     slabs = cnt.slabs;
                 }
-                let mut wc = F2rCall::new();
-                wc.i[0] = 18;
-                wc.p[0] = g.rel;
-                wc.b[0] = is_derived;
-                wc.u[0] = u64::from(m.failures_consec);
-                wc.u[1] = u64::from(m.maint_errcode);
-                wc.p[1] = m.maint_errmsg.as_ptr().cast_mut().cast();
-                wc.e_res(49)?;
+                let mut parts_out = 0;
+                let mut slabs_out = 0;
+                let mut retry_out = 0;
+                let mut ss = 0;
+                let mut running = false;
+                let mut skipped = false;
+                let mut detail = ptr::null();
+                let mut sqlstate = ptr::null();
+                host_try(|eb| {
+                    f2e_worker_state(
+                        g.rel,
+                        is_derived,
+                        m.failures_consec,
+                        m.maint_errcode,
+                        m.maint_errmsg.as_ptr().cast_mut().cast(),
+                        &mut parts_out,
+                        &mut slabs_out,
+                        &mut retry_out,
+                        &mut ss,
+                        &mut running,
+                        &mut skipped,
+                        &mut detail,
+                        &mut sqlstate,
+                        eb,
+                    )
+                })?;
                 if is_derived {
-                    parts = wc.i[1];
-                    slabs = wc.i[2];
+                    parts = parts_out;
+                    slabs = slabs_out;
                 }
-                let ss = wc.u[2] as u32;
-                let em: *const c_char = wc.p[2].cast();
+
+                let em: *const c_char = detail.cast();
                 let has_em = !em.is_null() && *em != 0;
                 let fs = [
                     F2eField::i32(parts as i32),
                     F2eField::i32(slabs as i32),
-                    F2eField::bool(wc.b[1]),
+                    F2eField::bool(running),
                     F2eField::i32(m.failures_consec as i32),
                     F2eField::opt(
                         m.failures_consec != 0 && m.maint_failed_at != 0,
                         F2eField::ts(m.maint_failed_at),
                     ),
-                    F2eField::opt(wc.b[2], F2eField::ts(wc.i[3])),
-                    F2eField::opt(ss != 0, F2eField::cstr(wc.p[3].cast())),
+                    F2eField::opt(skipped, F2eField::ts(retry_out)),
+                    F2eField::opt(ss != 0, F2eField::cstr(sqlstate.cast())),
                     F2eField::opt(has_em, F2eField::cstr(em)),
                 ];
                 *datum_out = emit_fields(fcinfo, ptr::null_mut(), &fs)?;
@@ -850,30 +919,29 @@ pub(super) unsafe fn maint_verify_rs(fcinfo: *mut c_void, err: *mut SiftErrBuf) 
     unsafe {
         run_ffi(err, || {
             let mut errctx = [0u64; 25];
-            let mut oc = F2rCall::new().with_i([0, 4]).with_ptrs([fcinfo]);
-            oc.p[2] = errctx.as_mut_ptr().cast();
-            oc.e_res(49)?;
-            let idx = oc.p[1];
-            let check_heap = oc.b[0];
-            let res: Result<(), SiftError> = (|| {
-                for which in 0..5i64 {
-                    let mut sc = F2rCall::new().with_i([which]);
-                    sc.p[1] = idx;
-                    sc.e_res(50)?;
-                }
-                let mut fc = F2rCall::new()
-                    .with_i([21])
-                    .with_ptrs([idx])
-                    .with_b([check_heap]);
-                fc.e_res(49)?;
-                Ok(())
-            })();
-            let mut cc = F2rCall::new()
-                .with_i([3])
-                .with_ptrs([idx, errctx.as_mut_ptr().cast()])
-                .with_b([true]);
-            cc.e_void(49);
+            let mut idx = ptr::null_mut();
+            let mut check_heap = false;
+            host_try(|eb| {
+                f2e_diagnostic_open(
+                    fcinfo,
+                    0,
+                    errctx.as_mut_ptr().cast(),
+                    &mut idx,
+                    &mut check_heap,
+                    eb,
+                )
+            })?;
+            let res = host_try(|eb| f2e_verify(idx, check_heap, eb));
+            f2e_close(idx, true, errctx.as_mut_ptr().cast());
             res
         })
     }
 }
+
+use super::sql_ffi::{
+    f2e_check_maintain, f2e_close, f2e_clustering, f2e_column_name, f2e_derived_parts,
+    f2e_diagnostic_open, f2e_emit, f2e_guard, f2e_job_name, f2e_leaf, f2e_maint_status,
+    f2e_maintain, f2e_open, f2e_plan_cut, f2e_result_info, f2e_schema, f2e_set_null, f2e_shrink,
+    f2e_shrink_name, f2e_tracking, f2e_unguard, f2e_verify, f2e_worker_state,
+};
+pub(crate) use super::sql_ffi::{f2e_srf, f2e_text};

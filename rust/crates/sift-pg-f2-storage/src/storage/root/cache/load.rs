@@ -31,7 +31,7 @@ unsafe fn load_snap(
     } else {
         s.cast_const()
     };
-    unsafe { sift_f2s3_cache_step_visit(3, 1) };
+    unsafe { leaf::f2r_visit_load() };
     let mut at = *registry;
     let mut scopes = ptr::null_mut();
     let mut nscopes: c_int = 0;
@@ -76,7 +76,7 @@ unsafe fn load_snap(
         let mr_ents = unsafe { opt_slice(mr.entries, nn) };
 
         // admit_directory
-        unsafe { sift_f2s3_cache_step_visit(2, 1) };
+        unsafe { leaf::f2r_visit_admit_directory() };
         let nper: Vec<u32> = mr_ents.iter().map(|e| e.nparts).collect();
         let dir_bytes = unsafe {
             sift_f2rs_admit_directory_bytes(
@@ -90,15 +90,7 @@ unsafe fn load_snap(
                 size_of::<CSiftPartDesc>(),
             )
         };
-        let mut room_ok = false;
-        unsafe {
-            sift_f2s3_cache_cx_ops(
-                5,
-                dir_bytes as usize as *mut c_void,
-                ptr::null_mut(),
-                &mut room_ok,
-            )
-        };
+        let room_ok = unsafe { leaf::f2r_cache_room(dir_bytes as usize) };
         let admitted = (dir_bytes as usize) <= sift_cache_limit_bytes() && room_ok;
 
         let scx = unsafe { (*s).cx };
@@ -175,7 +167,7 @@ unsafe fn load_snap(
             let (pptr, np) = unsafe { mf_read_parts(rel, ent)? };
             pl.parts = pptr.cast::<CSiftPartDesc>();
             pl.nparts = np;
-            unsafe { sift_f2s3_cache_stat_bump(4, 1) };
+            unsafe { leaf::f2r_count_partlists_read() };
         }
 
         unsafe { sift_f2s3_cache_struct_end(sread.as_mut_ptr().cast()) };
@@ -319,7 +311,7 @@ unsafe fn load_snap(
         let mut parts_fp = 0u64;
         let mut vis_fp = 0u64;
         if is_unique {
-            unsafe { sift_f2s3_cache_step_visit(1, 1) };
+            unsafe { leaf::f2r_visit_fingerprint() };
             let pids: Vec<u64> = mr_ents.iter().map(|e| e.part_id).collect();
             let mut nper_fp = Vec::with_capacity(nn);
             let mut fp_parts = Vec::with_capacity(new_nparts as usize);
@@ -350,7 +342,7 @@ unsafe fn load_snap(
                     &mut vis_fp,
                     &mut visited,
                 );
-                sift_f2s3_cache_step_visit(6, visited);
+                leaf::f2r_count_unique_warm_fp_part(visited);
             }
         }
 
@@ -502,8 +494,8 @@ pub(super) unsafe fn build_snap(
             unsafe { sync_lifecycle(s, &st) };
         }
         unsafe {
-            sift_f2s3_cache_cx_ops(0, (*s).cx, mcxt, ptr::null_mut());
-            sift_f2s3_cache_stat_bump(1, 1);
+            leaf::f2r_cache_adopt_in((*s).cx, mcxt);
+            leaf::f2r_count_refreshes();
         }
     }
     if unsafe { !load_snap(s, prev, rel, meta, env.is_unique)? } {
@@ -511,12 +503,12 @@ pub(super) unsafe fn build_snap(
             unsafe { sync_lifecycle(s, &st) };
         }
         if cold {
-            unsafe { sift_f2s3_cache_stat_bump(3, 1) };
+            unsafe { leaf::f2r_count_private_builds() };
         }
         return Ok(s);
     }
     let cache_cx = CACHE.with(|c| c.borrow().cache_cx);
-    unsafe { sift_f2s3_cache_cx_ops(0, (*s).cx, cache_cx, ptr::null_mut()) };
+    unsafe { leaf::f2r_cache_adopt_in((*s).cx, cache_cx) };
     let key = LocKey::of(unsafe { (*s).locator });
     CACHE.with(|c| {
         let mut st_c = c.borrow_mut();
@@ -527,19 +519,19 @@ pub(super) unsafe fn build_snap(
         unsafe { sync_lifecycle(s, &st) };
     }
     if cold {
-        unsafe { sift_f2s3_cache_stat_bump(2, 1) };
+        unsafe { leaf::f2r_count_builds() };
     }
     if unsafe { sift_rs_plan_cache_pin(ensure_lifecycle(s), &mut st) } {
         unsafe { sync_lifecycle(s, &st) };
     }
-    let mut committed = false;
-    unsafe { sift_f2s3_cache_cx_ops(4, ptr::null_mut(), ptr::null_mut(), &mut committed) };
+
+    let committed = unsafe { leaf::f2r_cache_commit() };
     if !committed {
         CACHE.with(|c| c.borrow_mut().unlink(s));
         if unsafe { sift_rs_plan_cache_mark_private(ensure_lifecycle(s), true, &mut st) } {
             unsafe { sync_lifecycle(s, &st) };
         }
-        unsafe { sift_f2s3_cache_cx_ops(0, (*s).cx, mcxt, ptr::null_mut()) };
+        unsafe { leaf::f2r_cache_adopt_in((*s).cx, mcxt) };
         return Ok(s);
     }
     let _ = unsafe { unpin_step(s) };

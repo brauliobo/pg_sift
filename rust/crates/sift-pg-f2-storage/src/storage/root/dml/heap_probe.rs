@@ -16,6 +16,13 @@ use crate::f2::storage::common::{check_eb, err_from_buf, pg_rs_call_out};
 use crate::f2::storage::root::pg_prims::sift_f2_pg_check_interrupts_try;
 use crate::guard::opt_slice;
 
+#[repr(C)]
+struct HpStreamStateC {
+    entries: *const ProbeEntryC,
+    n: c_int,
+    pos: c_int,
+}
+
 pub type DeadBatchFn = unsafe extern "C" fn(*mut c_void, *const ProbeDeadHitC, c_int);
 
 #[derive(Copy, Clone, Default, Debug)]
@@ -103,7 +110,6 @@ use super::dml_prims::{
     sift_f2s3_hp_tuplesort_reset_try, sift_f2s3_hp_tuplesort_sort_try, sift_f2s3_hp_vm_check_try,
     sift_f2s3_hp_vm_contains,
 };
-use crate::f2::storage::root::host::F2rCall;
 
 /// Rust-side stream span callback invoked by C `read_stream_next_buffer` during `sift_f2s3_hp_read_sorted_try`.
 #[unsafe(no_mangle)]
@@ -305,13 +311,6 @@ impl HeapVisibilityProbe {
             unsafe { flush_hits(&mut hits, self.apply, self.apply_arg, &mut eb)? };
             return Ok(0);
         }
-        #[repr(C)]
-        struct HpStreamStateC {
-            entries: *const ProbeEntryC,
-            n: c_int,
-            pos: c_int,
-        }
-
         unsafe extern "C" fn hp_push_rec_cb(arg: *mut c_void, i0: u32, i1: u32, rec: PendDelRecC) {
             unsafe { (*arg.cast::<Vec<(u32, u32, PendDelRecC)>>()).push((i0, i1, rec)) };
         }
@@ -322,57 +321,72 @@ impl HeapVisibilityProbe {
             n: self.entries.len() as c_int,
             pos: 0,
         };
-        let mut oc = F2rCall::new();
-        oc.i[0] = 0;
-        oc.p[0] = self.heap;
-        oc.p[1] = (&raw mut st_buf).cast();
-        oc.i[1] = i64::from(boundary);
-        let st = unsafe { oc.e(9, &mut eb) };
+        let mut rs_ptr = ptr::null_mut();
+        let mut strategy = ptr::null_mut();
+        let mut carried = 0;
+        let st = unsafe {
+            f2e_probe_open(
+                self.heap,
+                &mut st_buf,
+                boundary,
+                &mut rs_ptr,
+                &mut strategy,
+                &mut carried,
+                &mut eb,
+            )
+        };
         if st != SiftStatus::Ok {
             return Err(err_from_buf(st, &eb));
         }
-        let rs_ptr = oc.p[2];
-        let bas_ptr = oc.p[3];
-        let mut carried = oc.i[2];
+
         let mut cur_bnd = boundary;
         let out_bnd: c_int;
         struct HpStreamDrop(*mut c_void, *mut c_void);
         impl Drop for HpStreamDrop {
             fn drop(&mut self) {
-                let mut ec = F2rCall::new().with_i([2]);
-                ec.p[2] = self.0;
-                ec.p[3] = self.1;
-                unsafe { ec.e_void(9) };
+                unsafe { f2e_probe_close(self.0, self.1) };
             }
         }
-        let _sd = HpStreamDrop(rs_ptr, bas_ptr);
+        let _sd = HpStreamDrop(rs_ptr, strategy);
         let mut recs: Vec<(u32, u32, PendDelRecC)> = Vec::new();
         loop {
             recs.clear();
-            let mut pc = F2rCall::new();
-            pc.i[0] = 1;
-            pc.p[0] = self.heap;
-            pc.p[1] = (&raw mut st_buf).cast();
-            pc.p[2] = rs_ptr;
-            pc.p[3] = bas_ptr;
-            pc.p[4] = (&raw mut recs).cast();
-            pc.p[5] = hp_push_rec_cb as *mut c_void;
-            pc.i[1] = i64::from(cur_bnd);
-            pc.i[2] = carried;
-            pc.u[0] = u64::from(self.oldest);
-            pc.u[1] = u64::from(next_block);
-            let st = unsafe { pc.e(9, &mut eb) };
+            let mut retained_out = 0;
+            let mut remaining = 0;
+            let mut pages = 0;
+            let mut probed = 0;
+            let mut found_out = false;
+            let st = unsafe {
+                f2e_probe_next(
+                    self.heap,
+                    &mut st_buf,
+                    rs_ptr,
+                    strategy,
+                    (&raw mut recs).cast(),
+                    hp_push_rec_cb,
+                    cur_bnd,
+                    carried,
+                    self.oldest,
+                    next_block,
+                    &mut retained_out,
+                    &mut remaining,
+                    &mut pages,
+                    &mut probed,
+                    &mut found_out,
+                    &mut eb,
+                )
+            };
             if st != SiftStatus::Ok {
                 return Err(err_from_buf(st, &eb));
             }
-            cur_bnd = pc.i[1] as c_int;
-            carried = pc.i[2];
-            self.heap_pages += pc.u[3];
-            self.tids_probed += pc.u[4];
+            cur_bnd = retained_out;
+            carried = remaining;
+            self.heap_pages += pages;
+            self.tids_probed += probed;
             for &(i0, i1, rec) in &recs {
                 self.push_dead_hits(&mut hits, (i0 as usize)..(i1 as usize), rec, &mut eb)?;
             }
-            if !pc.b[0] {
+            if !found_out {
                 out_bnd = cur_bnd;
                 break;
             }
@@ -554,4 +568,35 @@ pub unsafe extern "C" fn sift_heap_probe_ended(
             sift_f2s3_hp_ended_try(heap, tid, xmin, cmin, del, out, eb)
         })
     }
+}
+
+unsafe extern "C" {
+    fn f2e_probe_next(
+        heap: *mut c_void,
+        state: *mut HpStreamStateC,
+        stream: *mut c_void,
+        strategy: *mut c_void,
+        arg: *mut c_void,
+        record: unsafe extern "C" fn(*mut c_void, u32, u32, PendDelRecC),
+        boundary: i32,
+        carried: i32,
+        oldest: u32,
+        next: u32,
+        retained: *mut i32,
+        remaining: *mut i32,
+        pages: *mut u64,
+        probed: *mut u64,
+        found: *mut bool,
+        err: *mut SiftErrBuf,
+    ) -> SiftStatus;
+    fn f2e_probe_close(stream: *mut c_void, strategy: *mut c_void);
+    fn f2e_probe_open(
+        heap: *mut c_void,
+        state: *mut HpStreamStateC,
+        boundary: i32,
+        stream: *mut *mut c_void,
+        strategy: *mut *mut c_void,
+        carried: *mut i32,
+        err: *mut SiftErrBuf,
+    ) -> SiftStatus;
 }

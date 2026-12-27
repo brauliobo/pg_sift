@@ -7,6 +7,7 @@ pub mod dml;
 pub mod entry;
 pub mod host;
 pub mod journal;
+mod leaf;
 pub mod maint;
 pub mod ops;
 pub mod pg_prims;

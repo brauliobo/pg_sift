@@ -2,4 +2,7 @@
 src/host_pg/agg_plan_pg_ast.c	ap_q_pg_helpers	planner-array	returns the raw bounds-checked entry to Rust without dereferencing it
 src/host_pg/agg_plan_pg_paths.c	ap_c_rel_op	planner-array	returns the raw find_join_rel result to Rust without dereferencing it
 src/host_pg/f2_agg_pg_custom_scan.c	ps_plan_path	list-first	best is a CustomPath of sift_agg_proj_sort_path_methods whose custom_private is built by sort_pathlist with all entries present
-src/host_pg/f2_root_pg.c	f2r_exec	sql-oid	hoid in case 21 comes from SearchSysCache1(INDEXRELID) and OidIsValid(hoid), not from PG_GETARG_OID
+src/host_pg/f2_journal_pg.c	sift_jrnl_index_open	null-result	Rust skips the journal group when the index is absent
+src/host_pg/f2_root_hear_pg.c	f2r_seal_state	null-result	Rust returns MAINT_STEP_GONE for a missing heap
+src/host_pg/f2_root_pg.c	f2r_test_seal	null-result	Rust closes the optional heap only when present
+src/host_pg/f2_root_pg.c	f2r_try_index_open	null-result	Rust checks the returned index before probing metadata or closing it

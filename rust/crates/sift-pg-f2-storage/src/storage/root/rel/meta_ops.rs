@@ -28,7 +28,7 @@ use crate::f2::storage::abi::structs::CSiftPartitionEntry;
 use crate::f2::storage::meta::plan::{
     sift_col_meta_plan_get_inline, sift_col_meta_plan_get_meta, sift_col_meta_plan_put_page,
 };
-use crate::f2::storage::root::host::F2rCall;
+use crate::f2::storage::root::leaf;
 use crate::f2::storage::root::rel::meta_api::copy_inline_inner;
 
 use crate::f2::storage::abi::consts::SIFT_MAGIC;
@@ -75,12 +75,12 @@ pub(crate) fn read_meta_now_inner(
     if unsafe { sift_col_meta_plan_get_meta(loc.cast(), out.cast()) } {
         return Ok(true);
     }
-    let mut c = F2rCall::new().with_i([9]).with_ptrs([rel]);
-    unsafe { c.r_res(27) }?;
-    if !c.b[0] {
+    let mut c = leaf::RootTryMetaLock::default();
+    unsafe { crate::guard::host_try(|eb| leaf::f2r_try_meta_lock(rel, false, &mut c, eb)) }?;
+    if !c.locked {
         return Ok(false);
     }
-    let b = c.i[1] as i32;
+    let b = c.buf;
     let pg = unsafe { sift_f2_pg_buf_page(b) };
     unsafe {
         *out = ptr::read(pg.add(SIFT_PAGE_DATA_OFFSET).cast::<SiftColMetaPageData>());
@@ -154,13 +154,13 @@ pub unsafe extern "C" fn sift_col_meta_note_ok(
     burst: bool,
 ) {
     pg_call_res(rel, || {
-        let mut c = F2rCall::new().with_i([10]).with_ptrs([rel]);
-        unsafe { c.r_res(27) }?;
-        if c.b[0] {
+        let mut c = leaf::RootRefreshInfo::default();
+        unsafe { crate::guard::host_try(|eb| leaf::f2r_refresh_info(rel, &mut c, eb)) }?;
+        if c.recovery {
             return Ok(());
         }
-        let now = c.i[1];
-        let mut is_derived = c.b[1];
+        let now = c.ts;
+        let mut is_derived = c.derived;
         if burst {
             let cur = read_meta_inner(rel)?;
             if cur.failures_consec == 0
@@ -184,8 +184,7 @@ pub unsafe extern "C" fn sift_col_meta_note_ok(
         }
         x.finish()?;
         if job == SIFT_JOB_ROLLUP && is_derived {
-            let mut cc = F2rCall::new().with_i([11]).with_ptrs([rel]);
-            unsafe { cc.r_res(27) }?;
+            unsafe { crate::guard::host_try(|eb| leaf::f2r_clear_refresh_error(rel, eb)) }?;
         }
         Ok(())
     });
@@ -256,21 +255,21 @@ pub(crate) fn meta_edit_inner(
     try_lock: bool,
 ) -> Result<bool, SiftError> {
     if skip_rec {
-        let mut rc = F2rCall::new().with_i([10]).with_ptrs([rel]);
-        unsafe { rc.r_res(27) }?;
-        if rc.b[0] {
+        let mut rc = leaf::RootRefreshInfo::default();
+        unsafe { crate::guard::host_try(|eb| leaf::f2r_refresh_info(rel, &mut rc, eb)) }?;
+        if rc.recovery {
             return Ok(false);
         }
     }
     let buf = if try_lock {
-        let mut tc = F2rCall::new().with_i([1]).with_ptrs([rel]);
-        unsafe { tc.r_res(27) }?;
-        if !tc.b[0] {
+        let mut tc = leaf::RootTryMetaLock::default();
+        unsafe { crate::guard::host_try(|eb| leaf::f2r_try_meta_lock(rel, true, &mut tc, eb)) }?;
+        if !tc.locked {
             return Ok(false);
         }
         PgBuf {
-            buf: tc.i[1] as i32,
-            page: unsafe { sift_f2_pg_buf_page(tc.i[1] as i32) },
+            buf: tc.buf,
+            page: unsafe { sift_f2_pg_buf_page(tc.buf) },
         }
     } else {
         PgBuf::lock_meta(rel, BUFFER_LOCK_EXCLUSIVE)?
@@ -300,11 +299,8 @@ pub(crate) fn meta_set_schema_hash_inner(rel: *mut c_void, hash: u32) -> Result<
         sift_rs_f2_meta_seal(p0, m.common.struct_size as usize);
     }
     x.finish()?;
-    let mut uc = F2rCall::new()
-        .with_i([3])
-        .with_ptrs([rel])
-        .with_u([u64::from(hash)]);
-    unsafe { uc.r_res(27) }?;
+
+    unsafe { crate::guard::host_try(|eb| leaf::f2r_seal_init(rel, hash, eb)) }?;
     Ok(())
 }
 
@@ -313,11 +309,11 @@ pub(crate) fn meta_init_inner(
     cb: unsafe extern "C" fn(*mut u8, *mut u8, *mut u8, *const c_void),
     arg: *const c_void,
 ) -> Result<(), SiftError> {
-    let mut ec = F2rCall::new()
-        .with_i([4])
-        .with_ptrs([rel])
-        .with_u([u64::from(SIFT_FIRST_SLAB_BLKNO + SIFT_FIRST_SLAB_BLOCKS)]);
-    unsafe { ec.r_res(27) }?;
+    unsafe {
+        crate::guard::host_try(|eb| {
+            leaf::f2r_extend_logged(rel, SIFT_FIRST_SLAB_BLKNO + SIFT_FIRST_SLAB_BLOCKS, eb)
+        })
+    }?;
     let mut x = PgXlog::start(rel, INVALID_BUFFER)?;
     let b0 = PgBuf::new_blk(rel, 0)?;
     let b1 = PgBuf::new_blk(rel, SIFT_FIRST_SLAB_BLKNO)?;

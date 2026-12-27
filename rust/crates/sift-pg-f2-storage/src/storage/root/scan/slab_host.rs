@@ -1,5 +1,4 @@
 //! Rust-owned slab-view read/build/locate/flush orchestration
-//! (replaces `slab_copy_rows`, `slab_row_seen`, `op 81, 82, 85, 86, 88` in `f2_root_pg_dml_maint.c`).
 
 use core::ffi::{c_int, c_void};
 use core::ptr;
@@ -21,14 +20,26 @@ use crate::f2::storage::l0::rowbuf::buf_granule::{
 use crate::f2::storage::l0::rowbuf::cluster_run::sift_r3_rowbuf_cluster_ex;
 use crate::f2::storage::l0::rowbuf_sort::sift_rowbuf_sort;
 use crate::f2::storage::root::cache::CSiftPlanSnapshot;
-use crate::f2::storage::root::host::F2rCall;
+
 use crate::f2::storage::root::scan::locate::CSiftF2Loc;
 use crate::guard::{host_try, run_ffi};
 
 unsafe fn slab_env(store: *const c_void) -> Result<(*const c_void, *mut c_void, bool), SiftError> {
-    let mut c = F2rCall::new().with_i([0]).with_ptrs([store.cast_mut()]);
-    unsafe { c.e_res(80) }?;
-    Ok((c.p[1], c.p[2], c.b[0]))
+    let mut spec_out = ptr::null_mut();
+    let mut snapshot_out = ptr::null_mut();
+    let mut recovery_out = false;
+    unsafe {
+        host_try(|eb| {
+            f2e_slab_info(
+                store.cast_mut(),
+                &mut spec_out,
+                &mut snapshot_out,
+                &mut recovery_out,
+                eb,
+            )
+        })
+    }?;
+    Ok((spec_out, snapshot_out, recovery_out))
 }
 
 unsafe fn copy_rowbuf_filtered(
@@ -44,14 +55,10 @@ unsafe fn copy_rowbuf_filtered(
         let nr = (*rb).n.max(0);
         let mut keep = if !snap.is_null() && nr > 0 {
             let mut k = vec![0u8; nr as usize];
-            let mut c = F2rCall::new();
-            c.i[0] = 1;
-            c.p[0] = snap;
-            c.p[1] = (*rb).xmin.cast();
-            c.p[2] = (*rb).cmin.cast();
-            c.p[3] = k.as_mut_ptr().cast();
-            c.i[1] = i64::from(nr);
-            if let Err(e) = c.e_res(80) {
+
+            if let Err(e) = host_try(|eb| {
+                f2e_slab_visible(snap, (*rb).xmin, (*rb).cmin, k.as_mut_ptr(), nr, eb)
+            }) {
                 sift_rowbuf_free(copy);
                 return Err(e);
             }
@@ -193,12 +200,19 @@ pub(super) unsafe fn slab_build_part_rs(
                         eb,
                     )
                 })?;
-                let mut c = F2rCall::new()
-                    .with_i([2])
-                    .with_ptrs([rel, spec.cast_mut(), use_rb.cast(), d_out.cast()])
-                    .with_u([part_id]);
-                c.e_res(80)?;
-                part = c.p[4].cast();
+                let mut part_out = ptr::null_mut();
+                host_try(|eb| {
+                    f2e_slab_part(
+                        rel,
+                        spec.cast_mut(),
+                        use_rb.cast(),
+                        d_out.cast(),
+                        part_id as u32,
+                        &mut part_out,
+                        eb,
+                    )
+                })?;
+                part = part_out.cast();
             }
             if !part_out.is_null() {
                 if part.is_null() {
@@ -291,11 +305,9 @@ pub(super) unsafe fn slab_hydrated_rs(
             if flush_stage && sift_stage_has_pending(rel) {
                 host_try(|eb| sift_r3_stage_flush(rel, eb))?;
             }
-            let mut c = F2rCall::new()
-                .with_i([3])
-                .with_ptrs([rel, mcxt, match_fn.cast_mut(), arg]);
-            c.e_res(80)?;
-            *snap_out = c.p[4].cast();
+            let mut plan_out = ptr::null_mut();
+            host_try(|eb| f2e_slab_plan(rel, mcxt, match_fn.cast_mut(), arg, &mut plan_out, eb))?;
+            *snap_out = plan_out.cast();
             Ok(())
         })
     }
@@ -324,4 +336,39 @@ pub(super) unsafe fn slab_flush_part_rs(
             })
         })
     }
+}
+
+unsafe extern "C" {
+    fn f2e_slab_plan(
+        rel: *mut c_void,
+        cx: *mut c_void,
+        matches: *mut c_void,
+        arg: *mut c_void,
+        plan: *mut *mut c_void,
+        err: *mut SiftErrBuf,
+    ) -> SiftStatus;
+    fn f2e_slab_part(
+        rel: *mut c_void,
+        spec: *mut c_void,
+        buffer: *mut c_void,
+        desc: *mut c_void,
+        part_id: u32,
+        part: *mut *mut c_void,
+        err: *mut SiftErrBuf,
+    ) -> SiftStatus;
+    fn f2e_slab_visible(
+        snap: *mut c_void,
+        xmin: *const u32,
+        cmin: *const u32,
+        visible: *mut u8,
+        rows: i32,
+        err: *mut SiftErrBuf,
+    ) -> SiftStatus;
+    pub(super) fn f2e_slab_info(
+        store: *mut c_void,
+        spec: *mut *mut c_void,
+        snapshot: *mut *mut c_void,
+        recovery: *mut bool,
+        err: *mut SiftErrBuf,
+    ) -> SiftStatus;
 }

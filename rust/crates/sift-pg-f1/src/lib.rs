@@ -13,7 +13,7 @@ pub(crate) use sift_pg_agg_exec::compat::r3_aex_ffi;
 pub(crate) use sift_pg_base::pg;
 pub(crate) use sift_pg_bm25 as bm25;
 #[cfg(feature = "host-pg")]
-pub(crate) use sift_pg_col as col;
+pub(crate) mod col;
 #[cfg(feature = "host-pg")]
 pub(crate) use sift_pg_core::{codec_policy, kll, shred};
 pub(crate) use sift_pg_table as table;

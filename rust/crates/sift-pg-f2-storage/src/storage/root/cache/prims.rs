@@ -1,5 +1,3 @@
-//! Thin `F2rCall` opcode wrappers for `f2_cache_ffi` PG leaf primitives.
-
 use core::ffi::{c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
@@ -10,7 +8,7 @@ use sift_abi::{SiftErrBuf, SiftStatus};
 use crate::f2::storage::abi::base::pg_free;
 use crate::f2::storage::abi::structs::CSiftManifestRead;
 use crate::f2::storage::root::cache::{CShmIndexMeta, CSiftPlanSnapshot, F2CacheEnv};
-use crate::f2::storage::root::host::F2rCall;
+use crate::f2::storage::root::leaf;
 use crate::f2::storage::root::tail::prims::sift_f2s3_tail_mcxt_alloc_in_try;
 
 use crate::f2::storage::abi::consts::SIFT_PREAGG_MAX_CUBES;
@@ -28,32 +26,22 @@ struct PlanPreaggHdr {
     cov: [f64; SIFT_PREAGG_MAX_CUBES],
 }
 
-pub(super) unsafe fn sift_f2s3_cache_stat_bump(which: c_int, delta: i64) {
-    let mut c = F2rCall::new().with_i([i64::from(which), delta]);
-    unsafe { c.r_void(1) };
-}
-
-pub(super) unsafe fn sift_f2s3_cache_step_visit(which: c_int, delta: u64) {
-    let mut c = F2rCall::new().with_i([i64::from(which)]).with_u([delta]);
-    unsafe { c.r_void(2) };
-}
-
 pub(super) unsafe fn sift_f2s3_cache_env(rel: *mut c_void, out: *mut F2CacheEnv) {
-    let mut c = F2rCall::new().with_ptrs([rel]);
+    let mut c = leaf::RootCacheEnv::default();
     unsafe {
-        c.r_void(3);
+        crate::f2::storage::common::pg_rs_call(rel, |eb| leaf::f2r_cache_env(rel, &mut c, eb));
         *out = F2CacheEnv {
             locator: crate::f2::storage::abi::base::CRelFileLocator {
-                spc_oid: c.u[0] as u32,
-                db_oid: c.u[1] as u32,
-                rel_number: c.u[2] as u32,
+                spc_oid: c.spc_oid,
+                db_oid: c.db_oid,
+                rel_number: c.rel_number,
             },
-            is_unique: c.b[0],
-            stress: c.b[1],
-            inval: c.u[3],
-            cid: c.u[4] as u32,
-            memo_cx: c.p[1],
-            plan_id: c.u[5],
+            is_unique: c.is_unique,
+            stress: c.stress,
+            inval: c.inval,
+            cid: c.cid,
+            memo_cx: c.memo_cx,
+            plan_id: c.plan_id,
         };
     }
 }
@@ -62,16 +50,11 @@ pub(super) unsafe fn sift_f2s3_cache_init_cx_try(
     cx_out: *mut *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut c = F2rCall::new();
-    let st = unsafe { c.r(4, err) };
-    unsafe { *cx_out = c.p[0] };
-    st
+    unsafe { leaf::f2r_cache_init(cx_out, err) }
 }
 
 pub(super) unsafe fn sift_f2s3_cache_counted_note(hit: bool) -> bool {
-    let mut c = F2rCall::new().with_b([hit]);
-    unsafe { c.r_void(5) };
-    c.b[1]
+    unsafe { leaf::f2r_cache_note(hit) }
 }
 
 pub(super) unsafe fn sift_f2s3_cache_read_dir_try(
@@ -93,8 +76,8 @@ pub(super) unsafe fn sift_f2s3_cache_read_dir_try(
                     false,
                 )?;
             }
-            let mut sc = F2rCall::new().with_i([8]);
-            sc.r_void(2);
+
+            leaf::f2r_read_leaf_dir();
             let mut page = sift_f2_manifest::wire::SiftColMetaPageData::default();
             let mut sc_ptr = ptr::null_mut();
             let mut ns: c_int = 0;
@@ -151,25 +134,8 @@ pub(super) unsafe fn sift_f2s3_cache_meta_shm_try(
     }
 }
 
-pub(super) unsafe fn sift_f2s3_cache_cx_ops(
-    op: c_int,
-    cx: *mut c_void,
-    parent: *mut c_void,
-    ok_out: *mut bool,
-) {
-    let mut c = F2rCall::new()
-        .with_i([i64::from(op)])
-        .with_ptrs([cx, parent]);
-    unsafe { c.r_void(9) };
-    if !ok_out.is_null() {
-        unsafe { *ok_out = c.b[0] };
-    }
-}
-
 pub(super) unsafe fn sift_f2s3_cache_scope_map_sizeof() -> usize {
-    let mut c = F2rCall::new();
-    unsafe { c.r_void(10) };
-    c.u[0] as usize
+    unsafe { leaf::f2r_scope_map_size() }
 }
 
 pub(super) unsafe fn sift_f2s3_cache_scope_map_key(
@@ -178,12 +144,12 @@ pub(super) unsafe fn sift_f2s3_cache_scope_map_key(
     ord: *mut u16,
     meta_gen: *mut u64,
 ) {
-    let mut c = F2rCall::new().with_ptrs([m.cast_mut()]);
+    let mut c = leaf::RootScopeMapKey::default();
     unsafe {
-        c.r_void(11);
-        *loaded = c.b[0];
-        *ord = c.u[0] as u16;
-        *meta_gen = c.u[1];
+        leaf::f2r_scope_map_key(m, &mut c);
+        *loaded = c.loaded;
+        *ord = c.ord;
+        *meta_gen = c.meta_gen;
     }
 }
 
@@ -197,21 +163,19 @@ pub(super) unsafe fn sift_f2s3_cache_scope_map_read(
     has_bb: *mut bool,
     bb_out: *mut c_void,
 ) -> bool {
-    let mut c = F2rCall::new();
-    c.p[0] = m.cast_mut();
-    c.i[0] = i64::from(ord);
-    c.u[0] = meta_gen;
-    c.p[1] = out;
-    c.p[2] = dims_out;
-    c.p[3] = bb_out;
-    unsafe { c.r_void(12) };
-    if c.b[0] {
-        unsafe { *schema_hash = c.u[1] as u32 };
+    let mut c = leaf::RootReadScopeMap::default();
+    unsafe {
+        crate::f2::storage::common::pg_rs_call(ptr::null_mut(), |eb| {
+            leaf::f2r_read_scope_map(m, ord, meta_gen, out, dims_out, bb_out, &mut c, eb)
+        });
+    }
+    if c.found {
+        unsafe { *schema_hash = c.schema_hash };
         if !has_bb.is_null() {
-            unsafe { *has_bb = c.b[1] };
+            unsafe { *has_bb = c.has_bins };
         }
     }
-    c.b[0]
+    c.found
 }
 
 pub(super) unsafe fn sift_f2s3_cache_scope_map_write(
@@ -224,16 +188,7 @@ pub(super) unsafe fn sift_f2s3_cache_scope_map_write(
     has_bb: bool,
     bb: *const c_void,
 ) {
-    let mut c = F2rCall::new();
-    c.p[0] = dst;
-    c.i[0] = i64::from(ord);
-    c.u[0] = meta_gen;
-    c.u[1] = u64::from(schema_hash);
-    c.p[1] = maps.cast_mut();
-    c.p[2] = dims.cast_mut();
-    c.b[0] = has_bb;
-    c.p[3] = bb.cast_mut();
-    unsafe { c.r_void(13) };
+    unsafe { leaf::f2r_write_scope_map(dst, ord, meta_gen, schema_hash, maps, dims, has_bb, bb) };
 }
 
 pub(super) unsafe fn sift_f2s3_cache_preagg_get(
@@ -283,9 +238,8 @@ pub(super) unsafe fn sift_f2s3_cache_preagg_put_try(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        let mut sc = F2rCall::new();
-        sc.r_void(10);
-        let cube_sz = sc.u[1] as usize;
+        let sc = leaf::f2r_cube_size();
+        let cube_sz = sc;
         let old = (*s).preagg.cast::<PlanPreaggHdr>();
         let nc = ncubes.clamp(0, SIFT_PREAGG_MAX_CUBES as c_int);
         let total = size_of::<PlanPreaggHdr>() + (nc as usize) * cube_sz;

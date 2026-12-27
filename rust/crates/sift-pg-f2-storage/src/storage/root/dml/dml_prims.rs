@@ -1,5 +1,3 @@
-//! Thin `F2rCall` opcode wrappers for `f2_root_dml_ffi` (`heap_probe` and `write`).
-
 use core::ffi::{c_int, c_void};
 
 use sift_abi::{SiftErrBuf, SiftStatus};
@@ -8,64 +6,6 @@ use sift_f2_part::probe_write::{PendDelRecC, ProbeDeadHitC};
 use crate::f2::storage::abi::structs::CSiftPartitionEntry;
 use crate::f2::storage::compact::exec_core::vac_maint_api::sift_maint_step_spent;
 use crate::f2::storage::root::dml::heap_probe::DeadBatchFn;
-use crate::f2::storage::root::host::F2rCall;
-
-// ---- heap_probe ops (1..14) ----
-
-pub(super) unsafe fn sift_f2s3_hp_begin_try(
-    heap: *mut c_void,
-    skip_visible: bool,
-    sift_table_out: *mut bool,
-    oldest_out: *mut u32,
-    vm_ptr_out: *mut *mut c_void,
-    vm_heap_blocks_out: *mut u32,
-    vm_nheap_blocks_out: *mut u32,
-    ordered_out: *mut *mut c_void,
-    max_entries_out: *mut usize,
-    max_packed_out: *mut usize,
-    hit_max_out: *mut usize,
-    vm_pages_start_out: *mut u64,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    let mut c = F2rCall::new().with_ptrs([heap]).with_b([skip_visible]);
-    let st = unsafe { c.e(1, err) };
-    if st == SiftStatus::Ok {
-        unsafe {
-            *sift_table_out = c.b[1];
-            *oldest_out = c.u[0] as u32;
-            *vm_ptr_out = c.p[1];
-            *vm_heap_blocks_out = c.u[1] as u32;
-            *vm_nheap_blocks_out = c.u[2] as u32;
-            *ordered_out = c.p[2];
-            *max_entries_out = c.u[3] as usize;
-            *max_packed_out = c.u[4] as usize;
-            *hit_max_out = c.u[5] as usize;
-            *vm_pages_start_out = c.i[0] as u64;
-        }
-    }
-    st
-}
-
-pub(super) unsafe fn sift_f2s3_hp_end(
-    vm_ptr: *mut c_void,
-    ordered: *mut c_void,
-    vm_pages_start: u64,
-    heap_pages: u64,
-    batches: u64,
-    freed_extra: usize,
-    vm_pages_out: *mut u64,
-) {
-    let mut c = F2rCall::new().with_ptrs([vm_ptr, ordered]).with_u([
-        vm_pages_start,
-        heap_pages,
-        batches,
-        freed_extra as u64,
-    ]);
-    unsafe {
-        c.e_void(2);
-        *vm_pages_out = c.u[4];
-    }
-}
 
 pub(super) unsafe fn sift_f2s3_hp_vm_contains(vm_ptr: *const c_void, blk: u32) -> bool {
     unsafe {
@@ -76,164 +16,8 @@ pub(super) unsafe fn sift_f2s3_hp_vm_contains(vm_ptr: *const c_void, blk: u32) -
     }
 }
 
-pub(super) unsafe fn sift_f2s3_hp_tuplesort_put_try(
-    ordered: *mut c_void,
-    val: i64,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    let mut c = F2rCall::new();
-    c.i[0] = 0;
-    c.p[0] = ordered;
-    c.i[1] = val;
-    unsafe { c.e(4, err) }
-}
-
-pub(super) unsafe fn sift_f2s3_hp_tuplesort_sort_try(
-    ordered: *mut c_void,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    let mut c = F2rCall::new().with_i([1]).with_ptrs([ordered]);
-    unsafe { c.e(4, err) }
-}
-
-pub(super) unsafe fn sift_f2s3_hp_tuplesort_next_try(
-    ordered: *mut c_void,
-    has_out: *mut bool,
-    val_out: *mut i64,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    let mut c = F2rCall::new().with_i([2]).with_ptrs([ordered]);
-    let st = unsafe { c.e(4, err) };
-    unsafe {
-        *has_out = c.b[0];
-        *val_out = c.i[1];
-    }
-    st
-}
-
-pub(super) unsafe fn sift_f2s3_hp_tuplesort_reset_try(
-    ordered: *mut c_void,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    let mut c = F2rCall::new().with_i([3]).with_ptrs([ordered]);
-    unsafe { c.e(4, err) }
-}
-
-pub(super) unsafe fn sift_f2s3_hp_vm_check_try(
-    heap: *mut c_void,
-    blk: u32,
-    vm_buf_inout: *mut c_int,
-    visible_out: *mut bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    let mut c = F2rCall::new()
-        .with_ptrs([heap])
-        .with_u([u64::from(blk)])
-        .with_i([i64::from(unsafe { *vm_buf_inout })]);
-    let st = unsafe { c.e(5, err) };
-    unsafe {
-        *vm_buf_inout = c.i[0] as c_int;
-        *visible_out = c.b[0];
-    }
-    st
-}
-
-pub(super) unsafe fn sift_f2s3_hp_release_buf(buf: c_int) {
-    let mut c = F2rCall::new().with_i([i64::from(buf)]);
-    unsafe { c.e_void(6) };
-}
-
-pub(super) unsafe fn sift_f2s3_hp_ended_try(
-    heap: *mut c_void,
-    tid: u64,
-    xmin_out: *mut u32,
-    cmin_out: *mut u32,
-    del_out: *mut PendDelRecC,
-    ended_out: *mut bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    let mut c = F2rCall::new();
-    c.p[0] = heap;
-    c.u[0] = tid;
-    c.p[1] = del_out.cast();
-    let st = unsafe { c.e(7, err) };
-    unsafe {
-        *ended_out = c.b[0];
-        if c.b[0] {
-            *xmin_out = c.u[1] as u32;
-            *cmin_out = c.u[2] as u32;
-        }
-    }
-    st
-}
-
-pub(super) unsafe fn sift_f2s3_hp_row_gone_try(
-    heap: *mut c_void,
-    oldest: u32,
-    tid: u64,
-    rec_out: *mut PendDelRecC,
-    gone_out: *mut bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    let mut c = F2rCall::new();
-    c.p[0] = heap;
-    c.u[0] = u64::from(oldest);
-    c.u[1] = tid;
-    c.p[1] = rec_out.cast();
-    let st = unsafe { c.e(8, err) };
-    unsafe { *gone_out = c.b[0] };
-    st
-}
-
-pub(super) unsafe fn sift_f2s3_hp_build_gate_21_try(err: *mut SiftErrBuf) -> SiftStatus {
-    let mut c = F2rCall::new();
-    unsafe { c.e(10, err) }
-}
-
-pub(super) unsafe fn sift_f2s3_hp_apply_batch_try(
-    apply: DeadBatchFn,
-    arg: *mut c_void,
-    hits: *const ProbeDeadHitC,
-    nhits: c_int,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    let mut c = F2rCall::new()
-        .with_ptrs([apply as *mut c_void, arg, hits.cast_mut().cast()])
-        .with_i([i64::from(nhits)]);
-    unsafe { c.e(11, err) }
-}
-
-// ---- write ops (20..28) ----
-
-pub(super) unsafe fn sift_f2s3_wr_aminsert_try(
-    index: *mut c_void,
-    values: *mut c_void,
-    isnull: *mut bool,
-    heap_tid: *mut c_void,
-    heap: *mut c_void,
-    check_unique: c_int,
-    index_unchanged: bool,
-    index_info: *mut c_void,
-    ret_out: *mut bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    let mut c =
-        F2rCall::new().with_ptrs([index, values, isnull.cast(), heap_tid, heap, index_info]);
-    c.i[0] = i64::from(check_unique);
-    c.b[0] = index_unchanged;
-    let st = unsafe { c.e(20, err) };
-    unsafe { *ret_out = c.b[1] };
-    st
-}
-
 pub(super) unsafe fn sift_f2s3_wr_step_spent(budget: u64) -> bool {
     sift_maint_step_spent(budget)
-}
-
-pub(super) unsafe fn sift_f2s3_wr_overlay_rows(part_rows: u64) -> u64 {
-    let mut c = F2rCall::new().with_u([part_rows]);
-    unsafe { c.e_void(21) };
-    c.u[1]
 }
 
 pub(super) unsafe fn sift_f2s3_wr_part_heads_try(
@@ -432,14 +216,100 @@ pub unsafe extern "C" fn sift_f2s3_test_stats_sql_rs(
     }
 }
 
-pub(super) unsafe fn sift_f2s3_wr_amvacuumcleanup_try(
-    info: *mut c_void,
-    stats: *mut c_void,
-    res_out: *mut *mut c_void,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    let mut c = F2rCall::new().with_ptrs([info, stats]);
-    let st = unsafe { c.e(27, err) };
-    unsafe { *res_out = c.p[2] };
-    st
+unsafe extern "C" {
+    pub(super) fn sift_f2s3_hp_begin_try(
+        heap: *mut c_void,
+        skip_visible: bool,
+        sift_table_out: *mut bool,
+        oldest_out: *mut u32,
+        vm_ptr_out: *mut *mut c_void,
+        vm_heap_blocks_out: *mut u32,
+        vm_nheap_blocks_out: *mut u32,
+        ordered_out: *mut *mut c_void,
+        max_entries_out: *mut usize,
+        max_packed_out: *mut usize,
+        hit_max_out: *mut usize,
+        vm_pages_start_out: *mut u64,
+        err: *mut SiftErrBuf,
+    ) -> SiftStatus;
+    pub(super) fn sift_f2s3_hp_end(
+        vm_ptr: *mut c_void,
+        ordered: *mut c_void,
+        vm_pages_start: u64,
+        heap_pages: u64,
+        batches: u64,
+        freed_extra: usize,
+        vm_pages_out: *mut u64,
+    );
+    pub(super) fn sift_f2s3_hp_tuplesort_put_try(
+        ordered: *mut c_void,
+        val: i64,
+        err: *mut SiftErrBuf,
+    ) -> SiftStatus;
+    pub(super) fn sift_f2s3_hp_tuplesort_sort_try(
+        ordered: *mut c_void,
+        err: *mut SiftErrBuf,
+    ) -> SiftStatus;
+    pub(super) fn sift_f2s3_hp_tuplesort_reset_try(
+        ordered: *mut c_void,
+        err: *mut SiftErrBuf,
+    ) -> SiftStatus;
+    pub(super) fn sift_f2s3_hp_tuplesort_next_try(
+        ordered: *mut c_void,
+        has_out: *mut bool,
+        val_out: *mut i64,
+        err: *mut SiftErrBuf,
+    ) -> SiftStatus;
+    pub(super) fn sift_f2s3_hp_vm_check_try(
+        heap: *mut c_void,
+        blk: u32,
+        vm_buf_inout: *mut c_int,
+        visible_out: *mut bool,
+        err: *mut SiftErrBuf,
+    ) -> SiftStatus;
+    pub(super) fn sift_f2s3_hp_release_buf(buf: c_int);
+    pub(super) fn sift_f2s3_hp_ended_try(
+        heap: *mut c_void,
+        tid: u64,
+        xmin_out: *mut u32,
+        cmin_out: *mut u32,
+        del_out: *mut PendDelRecC,
+        ended_out: *mut bool,
+        err: *mut SiftErrBuf,
+    ) -> SiftStatus;
+    pub(super) fn sift_f2s3_hp_row_gone_try(
+        heap: *mut c_void,
+        oldest: u32,
+        tid: u64,
+        rec_out: *mut PendDelRecC,
+        gone_out: *mut bool,
+        err: *mut SiftErrBuf,
+    ) -> SiftStatus;
+    pub(super) fn sift_f2s3_hp_build_gate_21_try(err: *mut SiftErrBuf) -> SiftStatus;
+    pub(super) fn sift_f2s3_hp_apply_batch_try(
+        apply: DeadBatchFn,
+        arg: *mut c_void,
+        hits: *const ProbeDeadHitC,
+        nhits: c_int,
+        err: *mut SiftErrBuf,
+    ) -> SiftStatus;
+    pub(super) fn sift_f2s3_wr_aminsert_try(
+        index: *mut c_void,
+        values: *mut c_void,
+        isnull: *mut bool,
+        heap_tid: *mut c_void,
+        heap: *mut c_void,
+        check_unique: c_int,
+        index_unchanged: bool,
+        index_info: *mut c_void,
+        ret_out: *mut bool,
+        err: *mut SiftErrBuf,
+    ) -> SiftStatus;
+    pub(super) fn sift_f2s3_wr_overlay_rows(part_rows: u64) -> u64;
+    pub(super) fn sift_f2s3_wr_amvacuumcleanup_try(
+        info: *mut c_void,
+        stats: *mut c_void,
+        res_out: *mut *mut c_void,
+        err: *mut SiftErrBuf,
+    ) -> SiftStatus;
 }

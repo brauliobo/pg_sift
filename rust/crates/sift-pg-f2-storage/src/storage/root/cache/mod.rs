@@ -4,6 +4,7 @@ mod load;
 mod prims;
 pub mod views;
 
+use crate::f2::storage::root::leaf;
 use core::cell::RefCell;
 use core::ffi::{c_int, c_void};
 use core::mem::{size_of, zeroed};
@@ -144,12 +145,11 @@ thread_local! {
 }
 
 use self::prims::{
-    sift_f2s3_cache_counted_note, sift_f2s3_cache_cx_ops, sift_f2s3_cache_env,
-    sift_f2s3_cache_init_cx_try, sift_f2s3_cache_meta_shm_try, sift_f2s3_cache_preagg_free,
-    sift_f2s3_cache_preagg_get, sift_f2s3_cache_preagg_put_try, sift_f2s3_cache_preagg_set_cov,
-    sift_f2s3_cache_read_dir_try, sift_f2s3_cache_scope_map_key, sift_f2s3_cache_scope_map_read,
-    sift_f2s3_cache_scope_map_sizeof, sift_f2s3_cache_scope_map_write, sift_f2s3_cache_stat_bump,
-    sift_f2s3_cache_step_visit, sift_f2s3_cache_struct_end,
+    sift_f2s3_cache_counted_note, sift_f2s3_cache_env, sift_f2s3_cache_init_cx_try,
+    sift_f2s3_cache_meta_shm_try, sift_f2s3_cache_preagg_free, sift_f2s3_cache_preagg_get,
+    sift_f2s3_cache_preagg_put_try, sift_f2s3_cache_preagg_set_cov, sift_f2s3_cache_read_dir_try,
+    sift_f2s3_cache_scope_map_key, sift_f2s3_cache_scope_map_read,
+    sift_f2s3_cache_scope_map_sizeof, sift_f2s3_cache_scope_map_write, sift_f2s3_cache_struct_end,
 };
 
 #[inline]
@@ -177,10 +177,10 @@ unsafe fn run_plan_actions(acts: &[CPlanCtxAction]) {
     for a in acts {
         if a.kind == SIFT_PLAN_ACT_ADOPT_IN {
             // SAFETY: adopts child context into parent.
-            unsafe { sift_f2s3_cache_cx_ops(0, a.child, a.parent, ptr::null_mut()) };
+            unsafe { leaf::f2r_cache_adopt_in(a.child, a.parent) };
         } else if a.kind == SIFT_PLAN_ACT_DELETE_CX {
             // SAFETY: deletes context.
-            unsafe { sift_f2s3_cache_cx_ops(1, a.child, ptr::null_mut(), ptr::null_mut()) };
+            unsafe { leaf::f2r_cache_delete_context(a.child) };
         }
     }
 }
@@ -700,7 +700,7 @@ pub unsafe extern "C" fn sift_plan_cache_get_meta(
                         && (*p).scope_dir_gen == m.scope_dir_gen
                 });
                 if sift_f2s3_cache_counted_note(matched) {
-                    sift_f2s3_cache_stat_bump(0, 1);
+                    leaf::f2r_count_hits();
                     *out = pin_snap(s.unwrap_or(ptr::null_mut()), mcxt)?;
                     return Ok(());
                 }
@@ -767,13 +767,13 @@ pub unsafe fn sift_plan_snapshot_account(s: *mut CSiftPlanSnapshot) {
     let sz = unsafe { sift_f2s3_tail_mcxt_bytes(cx, true) };
     unsafe {
         (*s).size = sz;
-        sift_f2s3_cache_cx_ops(2, cx, ptr::null_mut(), ptr::null_mut());
+        leaf::f2r_cache_resync_context(cx);
     }
-    let mut ok = false;
+
     if !sift_rs_plan_cache_is_retired(id) {
-        unsafe { sift_f2s3_cache_cx_ops(4, ptr::null_mut(), ptr::null_mut(), &mut ok) };
+        let ok = unsafe { leaf::f2r_cache_commit() };
         if !ok && unsafe { retire_snap(s) } {
-            unsafe { sift_f2s3_cache_cx_ops(3, cx, ptr::null_mut(), ptr::null_mut()) };
+            unsafe { leaf::f2r_cache_retire_context(cx) };
         }
     }
 }

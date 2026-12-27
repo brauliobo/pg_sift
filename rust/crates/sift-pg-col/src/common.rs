@@ -18,15 +18,10 @@ use crate::guard::host_try;
 use crate::pg_prim::sift_cpg_arg_i32;
 #[cfg(feature = "host-pg")]
 use crate::{
-    pg_prim::CpgCall, pg_prim::sift_cpg_arg_cstr, pg_prim::sift_cpg_arg_isnull,
-    pg_prim::sift_cpg_index_open, pg_prim::sift_cpg_mcxt_current, pg_prim::sift_cpg_palloc,
-    pg_prim::sift_cpg_strinfo_init,
+    pg_prim::sift_cpg_arg_cstr, pg_prim::sift_cpg_arg_isnull, pg_prim::sift_cpg_mcxt_current,
+    pg_prim::sift_cpg_palloc, pg_prim::sift_cpg_strinfo_init,
 };
 
-#[cfg(feature = "host-pg")]
-pub const OP_CATMEMO_BEGIN: i32 = 2;
-#[cfg(feature = "host-pg")]
-pub const OP_CATMEMO_VALID: i32 = 3;
 #[cfg(feature = "host-pg")]
 #[allow(unused_imports)]
 pub use crate::abi::consts::SIFT_CHINT_NUM64;
@@ -188,22 +183,6 @@ pub unsafe fn col_ops_for_index(
         return Err(st);
     }
     Ok(ops)
-}
-
-/// Opens an index by OID from `c.u[0]` with lock mode `c.i[lock_idx]` and stores it in `c.p[0]`.
-///
-/// # Safety
-/// Must be called on a PostgreSQL backend thread; `eb` must be valid.
-#[cfg(feature = "host-pg")]
-#[inline]
-pub unsafe fn open_index_into(c: &mut CpgCall, lock_idx: usize, eb: *mut SiftErrBuf) -> SiftStatus {
-    let mut r = ptr::null_mut();
-    // SAFETY: delegates to `sift_cpg_index_open`.
-    let st = unsafe { sift_cpg_index_open(c.u[0] as u32, c.i[lock_idx] as c_int, &mut r, eb) };
-    if st == SiftStatus::Ok {
-        c.p[0] = r;
-    }
-    st
 }
 
 /// Reads an optional C-string PG function argument (`NULL` -> null pointer).

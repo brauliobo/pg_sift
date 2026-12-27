@@ -7,6 +7,7 @@ mod maint_host;
 pub(crate) mod maint_sql;
 pub mod pack;
 mod prims;
+pub(crate) mod sql_ffi;
 
 use core::ffi::{CStr, c_int, c_void};
 use core::ptr;

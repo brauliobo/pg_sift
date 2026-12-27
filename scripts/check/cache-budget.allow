@@ -1,5 +1,3 @@
 # FILE:FUNCTION of a site that does not follow scripts/check/cache-budget.sh yet: fix the site, then drop its line
 src/host_pg/col_misc_gran_pg.c:fold_op_body
 src/host_pg/col_misc_pg_access.c:cm_a_ops_2
-src/host_pg/f2_root_pg.c:f2r_exec
-src/host_pg/f2_root_pg_dml_maint.c:f2e_dml_maint_exec
